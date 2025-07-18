@@ -9,7 +9,7 @@ build-no-cache:
 	docker build --no-cache -t $(IMAGE_NAME):$(TAG) .
 
 run:
-	docker run --rm $(IMAGE_NAME):$(TAG)
+	docker run --rm $(IMAGE_NAME):$(TAG) $(ARGS)
 
 shell:
 	docker run -it --rm $(IMAGE_NAME):$(TAG) bash
