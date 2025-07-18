@@ -1,0 +1,5 @@
+prompt_toolkit==3.0.51
+PyYAML==6.0.2
+questionary==2.1.0
+wcwidth==0.2.13
+

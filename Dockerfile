@@ -5,7 +5,7 @@ WORKDIR /app
 
 # Install Python dependencies
 USER root
-COPY ./requirements/requirements.txt requirements.txt
+COPY ./requirements/docker.txt requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 
 # Copy your pipeline code and entrypoint
