@@ -2,3 +2,5 @@ prompt_toolkit
 PyYAML
 questionary
 wcwidth
+mypy
+types-PyYAML

@@ -24,4 +24,4 @@ USER 1001
 ENTRYPOINT ["/entrypoint.sh"]
 
 # Default command can be overridden
-CMD ["spark-submit", "--conf", "spark.jars.ivy=/tmp/.ivy2", "--master", "local[*]", "/app/src/digit_flatmap.py"]
+CMD ["spark-submit", "--conf", "spark.jars.ivy=/tmp/.ivy2", "--master", "local[*]", "/app/src/main.py"]

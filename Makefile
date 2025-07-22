@@ -11,6 +11,9 @@ build-no-cache:
 run:
 	docker run --rm $(IMAGE_NAME):$(TAG) $(ARGS)
 
+# run-with-config:
+# 	docker run --rm -v $(PWD)/config:/app/config $(IMAGE_NAME):$(TAG) $(ARGS)
+
 shell:
 	docker run -it --rm $(IMAGE_NAME):$(TAG) bash
 

@@ -1,0 +1,119 @@
+project:
+  name: paths-test
+  output_dir: ./data
+  experiment_type: Classification
+  deployment_method: Docker
+  config_name: config_pathstest_22-07-2025_1439.yaml
+data_input:
+  groups:
+    group_1:
+    - /Users/user/bigData/ds004504-download/sub-001/eeg/sub-001_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-002/eeg/sub-002_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-003/eeg/sub-003_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-004/eeg/sub-004_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-005/eeg/sub-005_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-006/eeg/sub-006_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-007/eeg/sub-007_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-008/eeg/sub-008_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-009/eeg/sub-009_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-010/eeg/sub-010_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-011/eeg/sub-011_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-012/eeg/sub-012_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-013/eeg/sub-013_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-014/eeg/sub-014_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-015/eeg/sub-015_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-016/eeg/sub-016_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-017/eeg/sub-017_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-018/eeg/sub-018_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-019/eeg/sub-019_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-020/eeg/sub-020_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-021/eeg/sub-021_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-022/eeg/sub-022_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-023/eeg/sub-023_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-024/eeg/sub-024_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-025/eeg/sub-025_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-026/eeg/sub-026_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-027/eeg/sub-027_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-028/eeg/sub-028_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-029/eeg/sub-029_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-030/eeg/sub-030_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-031/eeg/sub-031_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-032/eeg/sub-032_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-033/eeg/sub-033_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-034/eeg/sub-034_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-035/eeg/sub-035_task-eyesclosed_eeg.set
+    group_2:
+    - /Users/user/bigData/ds004504-download/sub-037/eeg/sub-037_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-038/eeg/sub-038_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-039/eeg/sub-039_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-040/eeg/sub-040_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-041/eeg/sub-041_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-042/eeg/sub-042_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-043/eeg/sub-043_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-044/eeg/sub-044_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-045/eeg/sub-045_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-046/eeg/sub-046_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-047/eeg/sub-047_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-048/eeg/sub-048_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-049/eeg/sub-049_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-050/eeg/sub-050_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-051/eeg/sub-051_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-052/eeg/sub-052_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-053/eeg/sub-053_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-054/eeg/sub-054_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-055/eeg/sub-055_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-056/eeg/sub-056_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-057/eeg/sub-057_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-058/eeg/sub-058_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-059/eeg/sub-059_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-060/eeg/sub-060_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-061/eeg/sub-061_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-062/eeg/sub-062_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-063/eeg/sub-063_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-064/eeg/sub-064_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-065/eeg/sub-065_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-066/eeg/sub-066_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-067/eeg/sub-067_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-068/eeg/sub-068_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-069/eeg/sub-069_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-070/eeg/sub-070_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-071/eeg/sub-071_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-072/eeg/sub-072_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-073/eeg/sub-073_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-074/eeg/sub-074_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-075/eeg/sub-075_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-076/eeg/sub-076_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-077/eeg/sub-077_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-078/eeg/sub-078_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-079/eeg/sub-079_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-080/eeg/sub-080_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-081/eeg/sub-081_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-082/eeg/sub-082_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-083/eeg/sub-083_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-084/eeg/sub-084_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-085/eeg/sub-085_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-086/eeg/sub-086_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-087/eeg/sub-087_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-088/eeg/sub-088_task-eyesclosed_eeg.set
+  reuse_expanded: 'Yes'
+  save_expanded: 'Yes'
+preprocessing:
+  bands:
+  - Delta
+  - Theta
+  - Alpha
+  - Beta
+  - Gamma
+  sliding_window: 0.5
+  downsampling: null
+  artifact_removal: ICA
+feature_extraction:
+  method: Welch (default)
+  features:
+  - Band Power (averaged across all channels/bands)
+  - Band Power (per channel, averaged across bands)
+  - Band Power (averaged across channels, per band) *(not usually used)
+  - Band Power (per channel per band) *recommended
+feature_transformation:
+  transformations: PCA (retain 95% variance)
+  synthetic: None

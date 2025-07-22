@@ -1,9 +1,9 @@
 project:
-  name: ''
+  name: testLocalSparkx1
   output_dir: ./data
   experiment_type: Classification
   deployment_method: Docker
-  config_name: config_20250711_101915.yaml
+  config_name: config_testlocalsparkx1_22-07-2025_0918.yaml
 data_input:
   groups: {}
   reuse_expanded: 'Yes'
@@ -15,11 +15,16 @@ preprocessing:
   - Alpha
   - Beta
   - Gamma
+  sliding_window: 0.0
   downsampling: null
   artifact_removal: ICA
 feature_extraction:
   method: Welch (default)
-  features: []
+  features:
+  - Band Power (averaged across all channels/bands)
+  - Band Power (per channel, averaged across bands)
+  - Band Power (averaged across channels, per band) *(not usually used)
+  - Band Power (per channel per band) *recommended
 feature_transformation:
   transformations: PCA (retain 95% variance)
   synthetic: None
