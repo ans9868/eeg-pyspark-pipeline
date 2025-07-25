@@ -1,11 +1,23 @@
 project:
-  name: testLocalSparkx1
+  name: testx1
   output_dir: ./data
   experiment_type: Classification
   deployment_method: Docker
-  config_name: config_testlocalsparkx1_22-07-2025_0918.yaml
+  config_name: config_testx1_23-07-2025_1454.yaml
+pyspark:
+  master: '4'
+  driver_memory: '6'
+  executor_memory: '6'
+  executor_cores: '2'
+  shuffle_partitions: '8'
 data_input:
-  groups: {}
+  groups:
+    group_1:
+    - /Users/user/bigData/ds004504-download/sub-001/eeg/sub-001_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-002/eeg/sub-002_task-eyesclosed_eeg.set
+    group_2:
+    - /Users/user/bigData/ds004504-download/sub-037/eeg/sub-037_task-eyesclosed_eeg.set
+    - /Users/user/bigData/ds004504-download/sub-038/eeg/sub-038_task-eyesclosed_eeg.set
   reuse_expanded: 'Yes'
   save_expanded: 'Yes'
 preprocessing:
@@ -15,7 +27,7 @@ preprocessing:
   - Alpha
   - Beta
   - Gamma
-  sliding_window: 0.0
+  sliding_window: 0.5
   downsampling: null
   artifact_removal: ICA
 feature_extraction:

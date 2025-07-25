@@ -17,6 +17,8 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     chmod -R 777 /opt/bitnami/spark/tmp && \
     chmod +x /entrypoint.sh
 
+# should copy the conf file here i think
+
 # Use non-root Spark user
 USER 1001
 
