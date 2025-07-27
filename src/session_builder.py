@@ -3,8 +3,17 @@ from typing import Any, Dict
 from pyspark.sql import SparkSession
 
 
-def build_spark_session(cfg: Dict[str, Any]) -> SparkSession:
-    return (
+def build_spark_session(cfg: Dict[str, Any], verbose: bool = True) -> SparkSession:
+    if verbose:
+        print("🚀 Building PySpark session...")
+        print(f"   Master: local[{cfg['master']}]")
+        print(f"   Driver Memory: {cfg['driver_memory']}g")
+        print(f"   Executor Memory: {cfg['executor_memory']}g")
+        print(f"   Executor Cores: {cfg['executor_cores']}")
+        print(f"   Shuffle Partitions: {cfg['shuffle_partitions']}")
+        print("   Application Name: EEG-PySpark-Pipeline")
+    
+    spark = (
         SparkSession.builder.appName("EEG-PySpark-Pipeline")
         .master(f"local[{cfg['master']}]")
         .config("spark.driver.memory", f"{cfg['driver_memory']}g")
@@ -19,3 +28,12 @@ def build_spark_session(cfg: Dict[str, Any]) -> SparkSession:
         # .config("spark.hadoop.hadoop.security.authentication", "simple")
         .getOrCreate()
     )
+    
+    if verbose:
+        print("✅ PySpark session created successfully!")
+        print(f"   Spark Version: {spark.version}")
+        print(f"   Available Cores: {spark.sparkContext.defaultParallelism}")
+        print(f"   Default Parallelism: {spark.sparkContext.defaultParallelism}")
+        print("")
+    
+    return spark
