@@ -12,8 +12,8 @@ mkdir -p "/tmp/.ivy2"
 export HADOOP_USER_NAME=spark
 echo "[ENTRYPOINT] Set HADOOP_USER_NAME=spark"
 export LOG_FILE_PATH="/opt/bitnami/spark/logs/spark-driver-$(date +%Y-%m-%d_%H-%M).log"
-echo "[ENTRYPOINT] Set the path and timestamp for the spark-driver log file"
-echo "[ENTRYPOINT] spark environment configured"
+# echo "[ENTRYPOINT] Set the path and timestamp for the spark-driver log file"
+echo "[ENTRYPOINT] spark environment and logging configured"
 echo "[ENTRYPOINT] Running: $@"
 # $@ is probably ...  spark-submit --conf spark.jars.ivy=/tmp/.ivy --master local[*] /src/digit_flatmap.py"]
 exec "$@"
