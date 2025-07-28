@@ -5,8 +5,8 @@ import time
 import yaml
 from pyspark.sql import SparkSession
 
-from eeg_pipeline.processing.process_subjects import process_subjects
-from eeg_pipeline.core.session_builder import get_spark_session
+from eeg_spark_etl.processing.process_subjects import process_subjects
+from eeg_spark_etl.core.session_builder import get_spark_session
 
 
 def main():

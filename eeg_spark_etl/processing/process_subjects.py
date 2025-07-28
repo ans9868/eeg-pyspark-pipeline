@@ -7,8 +7,8 @@ from pyspark.sql.types import (
     StructType,
 )
 
-from eeg_pipeline.features.feature_transformations import transform_features
-from eeg_pipeline.processing.process_subject import process_subject
+from eeg_spark_etl.features.feature_transformations import transform_features
+from eeg_spark_etl.processing.process_subject import process_subject
 
 
 def process_subjects(spark: SparkSession, config: dict):

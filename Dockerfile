@@ -9,7 +9,7 @@ COPY ./requirements/docker.txt requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 
 # Copy your pipeline code and entrypoint
-COPY ./eeg_pipeline/ ./eeg_pipeline/
+COPY ./eeg_spark_etl/ ./eeg_spark_etl/
 COPY ./main.py /app/main.py
 COPY entrypoint.sh /entrypoint.sh
 

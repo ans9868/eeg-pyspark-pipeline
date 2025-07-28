@@ -1,4 +1,4 @@
-from eeg_pipeline.processing.process_epoch import process_epoch
+from eeg_spark_etl.processing.process_epoch import process_epoch
 
 
 def process_subject(subject_id: str):

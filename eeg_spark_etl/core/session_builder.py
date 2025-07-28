@@ -37,7 +37,7 @@ def get_spark_session(config: dict) -> SparkSession:
         print("   Package files available through container filesystem")
     else:
         print("🌐 Distributed mode detected - configuring file distribution")
-        spark.sparkContext.addPyFile("/app/eeg_pipeline")
+        spark.sparkContext.addPyFile("/app/eeg_spark_etl")
         print("   Package files distributed to worker nodes")
     
     print("✅ PySpark session created successfully!")

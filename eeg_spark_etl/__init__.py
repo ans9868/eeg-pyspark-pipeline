@@ -1,11 +1,12 @@
 """
-EEG PySpark Pipeline Package
+EEG Spark ETL Package
 
 A distributed EEG data processing pipeline built with PySpark.
+Transforms raw EEG data into ML-ready features.
 """
 
 __version__ = "0.1.0"
-__author__ = "EEG Pipeline Team"
+__author__ = "EEG Spark ETL Team"
 
 # Import main components for easy access
 from .core.session_builder import get_spark_session
