@@ -26,18 +26,23 @@ def get_spark_session(config: dict) -> SparkSession:
         .config("spark.sql.shuffle.partitions", pyspark_config['shuffle_partitions'])
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
-        .config("spark.submit.pyFiles", "/app/src/*.py")
-        .config("spark.files", "/app/src")
     )
     
     spark = builder.getOrCreate()
     
-    # Add the source directory to Python path for worker nodes
-    spark.sparkContext.addPyFile("/app/src")
+    # Conditionally add the package directory to Python path for worker nodes
+    # Only needed for distributed execution, not local mode
+    if spark.sparkContext.master.startswith("local"):
+        print("🚀 Local mode detected - skipping file distribution")
+        print("   Package files available through container filesystem")
+    else:
+        print("🌐 Distributed mode detected - configuring file distribution")
+        spark.sparkContext.addPyFile("/app/eeg_pipeline")
+        print("   Package files distributed to worker nodes")
     
     print("✅ PySpark session created successfully!")
     print(f"   Spark Version: {spark.version}")
     print(f"   Available Cores: {spark.sparkContext.defaultParallelism}")
-    print(f"   Python Path configured for distributed execution")
+    print(f"   Master: {spark.sparkContext.master}")
     
     return spark

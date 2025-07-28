@@ -9,7 +9,8 @@ COPY ./requirements/docker.txt requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 
 # Copy your pipeline code and entrypoint
-COPY ./src/ ./src/
+COPY ./eeg_pipeline/ ./eeg_pipeline/
+COPY ./main.py /app/main.py
 COPY entrypoint.sh /entrypoint.sh
 
 # Make sure required Spark directories are writable
@@ -26,4 +27,4 @@ USER 1001
 ENTRYPOINT ["/entrypoint.sh"]
 
 # Default command can be overridden
-CMD ["spark-submit", "--conf", "spark.jars.ivy=/tmp/.ivy2", "--master", "local[*]", "/app/src/main.py"]
+CMD ["spark-submit", "--conf", "spark.jars.ivy=/tmp/.ivy2", "--master", "local[*]", "/app/main.py"]

@@ -1,16 +1,21 @@
 from typing import Any, Dict
+
 from pyspark.sql import DataFrame
 
 
-def apply_transformations(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -> DataFrame:
+def apply_transformations(
+    df: DataFrame, config: Dict[str, Any], verbose: bool = True
+) -> DataFrame:
     transformation = config["feature_transformation"]["transformations"]
     synthetic = config["feature_transformation"]["synthetic"]
-    
+
     if verbose:
         print("🔄 Applying feature transformations...")
         print(f"   Transformation Method: {transformation}")
         print(f"   Synthetic Data Generation: {synthetic}")
-        print("   ⚠️  Feature transformations not implemented yet - returning original DataFrame")
+        print(
+            "   ⚠️  Feature transformations not implemented yet - returning original DataFrame"
+        )
         print("")
-    
+
     return df

@@ -1,45 +1,58 @@
-from typing import Any, Dict
-from config_loader import load_config
-from session_builder import build_spark_session
-from data_io import load_raw_data, save_features
-from preprocessing import preprocess
-from feature_extraction import extract_features
-from transforms import apply_transformations
+import argparse
+import os
+import time
+
+import yaml
+from pyspark.sql import SparkSession
+
+from process_subjects import process_subjects
+from session_builder import get_spark_session
 
 
-def main() -> None:
-    print("🚀 Starting EEG PySpark Pipeline...")
-    print("=" * 50)
-    
-    # Load configuration with verbose logging
-    config: Dict[str, Any] = load_config("/app/config.yaml", verbose=True)
-    
-    # Build Spark session with verbose logging
-    spark = build_spark_session(config["pyspark"], verbose=True)
-    
-    # Load raw data with verbose logging
-    raw_df = load_raw_data(config, spark, verbose=True)
-    
-    # Preprocess data with verbose logging
-    preprocessed_df = preprocess(raw_df, config, verbose=True)
-    
-    # Extract features with verbose logging
-    features_df = extract_features(preprocessed_df, config, verbose=True)
-    
-    # Apply transformations with verbose logging
-    transformed_df = apply_transformations(features_df, config, verbose=True)
-    
-    # Save features with verbose logging
-    save_features(transformed_df, config, verbose=True)
-    
-    # Clean up
+def main():
+    """
+    Main function to run the EEG processing pipeline.
+    """
+    parser = argparse.ArgumentParser(description="EEG Full Pipeline")
+    parser.add_argument(
+        "--config", type=str, required=True, help="Path to the config file"
+    )
+    args = parser.parse_args()
+
+    # Load config file
+    try:
+        with open(args.config, "r") as f:
+            config = yaml.safe_load(f)
+    except FileNotFoundError:
+        print(f"Error: Config file not found at {args.config}")
+        return
+    except yaml.YAMLError as e:
+        print(f"Error parsing config file: {e}")
+        return
+
+    # Check that paths in config exist and are accessible
+    for group, paths in config.get("data_input", {}).get("groups", {}).items():
+        for path in paths:
+            if not os.path.exists(path):
+                print(f"Warning: Path for group '{group}' not found: {path}")
+
+    start_time = time.time()
+
+    # Get Spark session
+    spark = get_spark_session(config)
+
+    # Process subjects
+    final_df = process_subjects(spark, config)
+
+    print("Final DataFrame:")
+    final_df.show()
+
+    end_time = time.time()
+
+    print(f"Total execution time: {end_time - start_time:.2f} seconds")
+
     spark.stop()
-    
-    print("=" * 50)
-    print("✅ EEG PySpark Pipeline completed successfully!")
-    print("")
 
 
 if __name__ == "__main__":
     main()
-

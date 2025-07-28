@@ -2,12 +2,12 @@ name: Build and Push to linux/amd64 and linux/arm64 docker image
 
 on:
   push:
-    branches: ["*"]
+    branches: ['*']
     paths:
-      - "**/Dockerfile"
-      - ".github/workflows/**"
-      - "**/*.py"
-      - "**/requirements*"
+      - '**/Dockerfile'
+      - '.github/workflows/**'
+      - '**/*.py'
+      - '**/requirements*'
   workflow_dispatch:
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64
           tags: |
-            nour333/eeg-spark-pipeline:0.0.2
+            nour333/eeg-spark-pipeline:0.0.3
             nour333/eeg-spark-pipeline:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
