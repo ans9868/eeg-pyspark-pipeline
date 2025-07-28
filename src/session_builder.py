@@ -24,12 +24,20 @@ def get_spark_session(config: dict) -> SparkSession:
         .config("spark.executor.memory", f"{pyspark_config['executor_memory']}g")
         .config("spark.executor.cores", pyspark_config['executor_cores'])
         .config("spark.sql.shuffle.partitions", pyspark_config['shuffle_partitions'])
+        .config("spark.pyspark.python", "python3")
+        .config("spark.pyspark.driver.python", "python3")
+        .config("spark.submit.pyFiles", "/app/src/*.py")
+        .config("spark.files", "/app/src")
     )
     
     spark = builder.getOrCreate()
     
+    # Add the source directory to Python path for worker nodes
+    spark.sparkContext.addPyFile("/app/src")
+    
     print("✅ PySpark session created successfully!")
     print(f"   Spark Version: {spark.version}")
     print(f"   Available Cores: {spark.sparkContext.defaultParallelism}")
+    print(f"   Python Path configured for distributed execution")
     
     return spark
