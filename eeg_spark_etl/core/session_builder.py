@@ -3,7 +3,7 @@ from typing import Any, Dict
 from pyspark.sql import SparkSession
 
 
-def get_spark_session(config: dict) -> SparkSession:
+def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     """
     Builds and returns a Spark session with verbose logging and strict configuration checks.
     """
@@ -32,7 +32,9 @@ def get_spark_session(config: dict) -> SparkSession:
     
     # Conditionally add the package directory to Python path for worker nodes
     # Only needed for distributed execution, not local mode
-    if spark.sparkContext.master.startswith("local"):
+    # if spark.sparkContext.master.startswith("local"):
+    master = spark.sparkContext.master
+    if master and master.startswith("local"):
         print("🚀 Local mode detected - skipping file distribution")
         print("   Package files available through container filesystem")
     else:

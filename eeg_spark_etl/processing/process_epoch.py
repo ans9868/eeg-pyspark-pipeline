@@ -1,21 +1,50 @@
 import random
 import string
+from typing import Any, Dict, List
+
+from pyspark.sql.types import Row
 
 
-def process_epoch(epoch_id: int):
+def process_epoch(epoch_id: int, subject_id: str) -> List[Row]:
     """
-    Processes a single epoch and returns dummy data.
+    Processes a single epoch and returns feature data matching the schema.
+    Returns a list of Row objects that match the feature schema.
     """
-    # In a real scenario, this would involve reading EEG data for the epoch
-    # and extracting features.
-    # For this dummy version, we just generate some random data.
-
-    dummy_data = {
-        "dummy_data_1": "".join(
-            random.choices(string.ascii_uppercase + string.digits, k=10)
-        ),
-        "dummy_data_2": random.randint(1, 100),
-        "dummy_data_3": random.uniform(1, 100),
-    }
-
-    return dummy_data
+    # TODO: Consider switching to DataFrame return type
+    # With ~170 rows per epoch, DataFrame approach would be more efficient:
+    # 1. Scale: 170 rows is substantial enough that DataFrame overhead is justified
+    # 2. Performance: DataFrame operations are optimized for this size
+    # 3. Consistency: Everything stays as DataFrames throughout the pipeline
+    # 4. Type Safety: No List → DataFrame conversions needed
+    # 5. Memory: DataFrame's Tungsten format is more efficient for 170+ rows
+    # 
+    # Current: List[Row] → DataFrame conversion per epoch
+    # Alternative: DataFrame from start, direct union operations
+    
+    
+    features: List[Row] = []
+    
+    # Generate features for different electrodes and wavebands
+    electrodes = ["Fp1", "Fp2", "F3", "F4", "C3", "C4"]
+    wavebands = ["alpha", "beta", "theta", "delta"]
+    feature_names = ["power", "frequency", "amplitude"]
+    
+    for electrode in electrodes:
+        for waveband in wavebands:
+            for feature_name in feature_names:
+                # Generate dummy feature value
+                feature_value = random.uniform(0.1, 10.0)
+                
+                # Create Row matching the feature schema
+                feature_row = Row(
+                    SubjectID=subject_id,
+                    EpochID=str(epoch_id),
+                    Electrode=electrode,
+                    WaveBand=waveband,
+                    FeatureName=feature_name,
+                    FeatureValue=feature_value,
+                    table_type="epoch"  # This epoch's features
+                )
+                features.append(feature_row)
+    
+    return features

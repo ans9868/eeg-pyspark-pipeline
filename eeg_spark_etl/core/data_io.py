@@ -1,6 +1,9 @@
 from typing import Any, Dict, List
 from pyspark.sql import DataFrame, SparkSession
 import os
+import hashlib
+import json
+from pathlib import Path
 
 
 def check_mounted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
@@ -136,3 +139,46 @@ def save_features(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -
         print("")
     
     # Placeholder implementation - would save actual data
+
+
+def hash_stage_config(config: Dict[str, Any], keys: List[str]) -> str:
+    """Create a consistent hash of selected config keys."""
+    relevant = {key: config.get(key) for key in keys}
+    serialized = json.dumps(relevant, sort_keys=True)
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def config_matches(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> bool:
+    """Check if saved hash for a stage matches current config."""
+    hash_file = output_dir / stage / ".config_hash.txt"
+    if not hash_file.exists():
+        return False
+    saved_hash = hash_file.read_text().strip()
+    current_hash = hash_stage_config(config, keys)
+    return saved_hash == current_hash
+
+
+def save_stage_hash(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> None:
+    """Save hash of relevant config keys for a stage."""
+    hash_val = hash_stage_config(config, keys)
+    stage_dir = output_dir / stage
+    stage_dir.mkdir(exist_ok=True)
+    (stage_dir / ".config_hash.txt").write_text(hash_val)
+    print(f"💾 Saved config hash for {stage}: {hash_val[:8]}...")
+
+
+def check_stage_reuse(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str], reuse_flag: str) -> bool:
+    """
+    Check if we can reuse existing output for a stage.
+    Returns True if reuse is safe, False if we need to regenerate.
+    """
+    if reuse_flag != "Yes":
+        return False
+    
+    if not config_matches(output_dir, stage, config, keys):
+        print(f"⚠️  Config mismatch detected in {stage}. Re-generating...")
+        print(f"   Relevant keys: {keys}")
+        return False
+    
+    print(f"✅ Config matches for {stage}, reusing existing output")
+    return True

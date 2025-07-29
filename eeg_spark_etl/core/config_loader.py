@@ -1,13 +1,13 @@
 import yaml
-from typing import Any, Dict, Union
+from typing import Any, Dict, Union, cast
 
 
-def load_config(path: str, verbose: bool = True) -> Union[Dict[str, Any], Any]:
+def load_config(path: str, verbose: bool = True) -> Dict[str, Any]:
     if verbose:
         print(f"🔧 Loading configuration from: {path}")
     
     with open(path, "r") as f:
-        config = yaml.safe_load(f)
+        config = cast(Dict[str, Any], yaml.safe_load(f))
     
     if verbose:
         print("📋 Configuration loaded successfully!")

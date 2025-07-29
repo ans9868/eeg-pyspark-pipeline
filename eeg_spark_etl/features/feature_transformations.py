@@ -1,8 +1,10 @@
+from typing import Any, Dict
+
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col
 
 
-def transform_features(df: DataFrame, config: dict) -> DataFrame:
+def transform_features(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
     """
     Applies feature transformations to the DataFrame based on the config.
 
