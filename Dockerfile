@@ -22,7 +22,7 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     chmod -R 777 /tmp/.ivy2 && \
     chmod +x /entrypoint.sh
 
-# Create nss_passwd file for nss_wrapper ... is this needed? will need double check 
+# Create nss_passwd file for nss_wrapper (required for LD_PRELOAD in session_builder.py)
 RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
     chmod 644 /opt/bitnami/spark/tmp/nss_passwd
 
@@ -35,4 +35,5 @@ USER 1001
 ENTRYPOINT ["/entrypoint.sh"]
 
 # Default command can be overridden
-CMD ["spark-submit", "--conf", "spark.jars.ivy=/tmp/.ivy2", "--master", "local[*]", "/app/main.py"]
+# All Spark configurations are now centralized in session_builder.py
+CMD ["spark-submit", "/app/main.py"]

@@ -48,6 +48,8 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.fs.hdfs.impl.disable.cache", "true")
         .config("spark.hadoop.fs.file.impl.disable.cache", "true")
         .config("spark.hadoop.fs.raw.impl.disable.cache", "true")
+        # Centralized Spark/java configurations - all Spark settings in one place
+        # Note: spark.jars.ivy is configured in spark-submit command, not here
     )
     
     spark = builder.getOrCreate()
