@@ -63,8 +63,8 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             # Fallback: use filename as subject ID
             import os
             filename = os.path.basename(file_path)
-            subject_id = filename.split('_')[0] if '_' in filename else filename
-            subjects.append(subject_id)
+            fallback_subject_id = filename.split('_')[0] if '_' in filename else filename
+            subjects.append(fallback_subject_id)
 
     # Create DataFrame from subjects
     subjects_df: DataFrame = spark.createDataFrame([(subject,) for subject in subjects], ["subject"])
@@ -91,13 +91,13 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     # Apply feature transformations
     transformed_df: DataFrame = transform_features(combined_df, config)
 
-    # Save the processed_features DataFrame
+    # Save the processed features
     save_features_path: Path = output_dir / "processed_features"
     save_features_path.mkdir(parents=True, exist_ok=True)
     
-    save_parquet_file: Path = save_features_path / "processed_features.parquet"
-    print(f"💾 Saving processed_features data: {save_parquet_file}")
-    transformed_df.write.parquet(str(save_parquet_file), mode="overwrite")
+    print(f"💾 Saving processed_features data: {save_features_path}")
+    # ✅ CORRECT - writing to a directory
+    transformed_df.write.parquet(str(save_features_path), mode="overwrite")
     
     # Save config hash for this stage
     save_processed_features: str = config.get('data_input', {}).get('save_processed_features', 'No')

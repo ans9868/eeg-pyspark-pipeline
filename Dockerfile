@@ -1,5 +1,5 @@
 # Dockerfile for EEG PySpark pipeline
-FROM bitnami/spark:3.5
+FROM bitnami/spark:3.5.6
 
 WORKDIR /app
 
@@ -13,10 +13,18 @@ COPY ./eeg_spark_etl/ ./eeg_spark_etl/
 COPY ./main.py /app/main.py
 COPY entrypoint.sh /entrypoint.sh
 
-# Make sure required Spark directories are writable
+# Make sure required Spark directories are writable and fix permissions
 RUN mkdir -p /opt/bitnami/spark/tmp && \
+    mkdir -p /tmp/spark-warehouse && \
+    mkdir -p /tmp/.ivy2 && \
     chmod -R 777 /opt/bitnami/spark/tmp && \
+    chmod -R 777 /tmp/spark-warehouse && \
+    chmod -R 777 /tmp/.ivy2 && \
     chmod +x /entrypoint.sh
+
+# Create nss_passwd file for nss_wrapper
+RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
+    chmod 644 /opt/bitnami/spark/tmp/nss_passwd
 
 # should copy the conf file here i think
 

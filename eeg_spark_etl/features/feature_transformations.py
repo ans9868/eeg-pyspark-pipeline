@@ -14,7 +14,7 @@ def transform_features(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
     # In a real scenario, you would parse the 'feature_transformation' section of the config
     # to apply the specified transformations (e.g., MinMax scaler).
 
-    transformed_df = df
+    transformed_df: DataFrame = df
 
     # Add 1 to dummy_data_2 and dummy_data_3
     if "dummy_data_2" in transformed_df.columns:

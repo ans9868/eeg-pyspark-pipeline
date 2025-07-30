@@ -25,18 +25,18 @@ def process_epoch(epoch_id: int, subject_id: str) -> List[Row]:
     features: List[Row] = []
     
     # Generate features for different electrodes and wavebands
-    electrodes = ["Fp1", "Fp2", "F3", "F4", "C3", "C4"]
-    wavebands = ["alpha", "beta", "theta", "delta"]
-    feature_names = ["power", "frequency", "amplitude"]
+    electrodes: List[str] = ["Fp1", "Fp2", "F3", "F4", "C3", "C4"]
+    wavebands: List[str] = ["alpha", "beta", "theta", "delta"]
+    feature_names: List[str] = ["power", "frequency", "amplitude"]
     
     for electrode in electrodes:
         for waveband in wavebands:
             for feature_name in feature_names:
                 # Generate dummy feature value
-                feature_value = random.uniform(0.1, 10.0)
+                feature_value: float = random.uniform(0.1, 10.0)
                 
                 # Create Row matching the feature schema
-                feature_row = Row(
+                feature_row: Row = Row(
                     SubjectID=subject_id,
                     EpochID=str(epoch_id),
                     Electrode=electrode,

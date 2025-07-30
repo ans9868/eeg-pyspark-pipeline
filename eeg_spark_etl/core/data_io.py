@@ -16,7 +16,7 @@ def check_mounted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
             print("✗ No data_input.groups found in config")
         return False
     
-    groups = config["data_input"]["groups"]
+    groups: Dict[str, Any] = config["data_input"]["groups"]
     all_paths: List[str] = []
     
     # Collect all file paths from all groups
@@ -37,13 +37,13 @@ def check_mounted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
         print(f"📁 Found {len(all_paths)} file paths to check")
     
     # Check each file path
-    accessible_count = 0
-    inaccessible_paths = []
+    accessible_count: int = 0
+    inaccessible_paths: List[str] = []
     
     for file_path in all_paths:
         try:
             # Resolve the real path (follows symlinks)
-            real_path = os.path.realpath(file_path)
+            real_path: str = os.path.realpath(file_path)
             
             # Check if file exists and is accessible
             if os.path.isfile(real_path) and os.access(real_path, os.R_OK):
@@ -80,9 +80,9 @@ def check_mounted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
 
 
 def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
-    reuse_expanded = config["data_input"]["reuse_expanded"]
-    save_expanded = config["data_input"]["save_expanded"]
-    output_dir = config["project"]["output_dir"]
+    reuse_expanded: str = config["data_input"]["reuse_expanded"]
+    save_expanded: str = config["data_input"]["save_expanded"]
+    output_dir: str = config["project"]["output_dir"]
     
     if verbose:
         print("🔍 Checking raw data availability...")
@@ -96,7 +96,7 @@ def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
 
 
 def check_feature_extracted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
-    output_dir = config["project"]["output_dir"]
+    output_dir: str = config["project"]["output_dir"]
     
     if verbose:
         print("🔍 Checking feature extracted data availability...")
@@ -128,7 +128,7 @@ def load_raw_data(config: Dict[str, Any], spark: SparkSession, verbose: bool = T
 
 
 def save_features(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -> None:
-    output_dir = config["project"]["output_dir"]
+    output_dir: str = config["project"]["output_dir"]
     
     if verbose:
         print("💾 Saving features...")
@@ -143,25 +143,25 @@ def save_features(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -
 
 def hash_stage_config(config: Dict[str, Any], keys: List[str]) -> str:
     """Create a consistent hash of selected config keys."""
-    relevant = {key: config.get(key) for key in keys}
-    serialized = json.dumps(relevant, sort_keys=True)
+    relevant: Dict[str, Any] = {key: config.get(key) for key in keys}
+    serialized: str = json.dumps(relevant, sort_keys=True)
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
 def config_matches(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> bool:
     """Check if saved hash for a stage matches current config."""
-    hash_file = output_dir / stage / ".config_hash.txt"
+    hash_file: Path = output_dir / stage / ".config_hash.txt"
     if not hash_file.exists():
         return False
-    saved_hash = hash_file.read_text().strip()
-    current_hash = hash_stage_config(config, keys)
+    saved_hash: str = hash_file.read_text().strip()
+    current_hash: str = hash_stage_config(config, keys)
     return saved_hash == current_hash
 
 
 def save_stage_hash(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> None:
     """Save hash of relevant config keys for a stage."""
-    hash_val = hash_stage_config(config, keys)
-    stage_dir = output_dir / stage
+    hash_val: str = hash_stage_config(config, keys)
+    stage_dir: Path = output_dir / stage
     stage_dir.mkdir(exist_ok=True)
     (stage_dir / ".config_hash.txt").write_text(hash_val)
     print(f"💾 Saved config hash for {stage}: {hash_val[:8]}...")

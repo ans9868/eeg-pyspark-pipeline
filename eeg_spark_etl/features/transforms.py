@@ -6,8 +6,8 @@ from pyspark.sql import DataFrame
 def apply_transformations(
     df: DataFrame, config: Dict[str, Any], verbose: bool = True
 ) -> DataFrame:
-    transformation = config["feature_transformation"]["transformations"]
-    synthetic = config["feature_transformation"]["synthetic"]
+    transformation: str = config["feature_transformation"]["transformations"]
+    synthetic: str = config["feature_transformation"]["synthetic"]
 
     if verbose:
         print("🔄 Applying feature transformations...")

@@ -26,6 +26,22 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.sql.shuffle.partitions", pyspark_config['shuffle_partitions'])
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
+        # Fix Hadoop Security and file permissions issues
+        .config("spark.hadoop.fs.permissions.umask-mode", "022")
+        .config("spark.sql.warehouse.dir", "/tmp/spark-warehouse")
+        .config("spark.sql.hive.metastore.warehouse.dir", "/tmp/spark-warehouse")
+        # Disable Kerberos authentication for local file operations
+        .config("spark.hadoop.hadoop.security.authentication", "simple")
+        .config("spark.hadoop.hadoop.security.authorization", "false")
+        .config("spark.hadoop.fs.defaultFS", "file:///")
+        # Disable problematic Unix authentication
+        .config("spark.hadoop.hadoop.security.user.name", "spark")
+        # Additional configurations to prevent authentication issues
+        .config("spark.hadoop.hadoop.security.authentication.use.kerberos", "false")
+        .config("spark.hadoop.hadoop.security.authentication.use.kerberos.keytab", "false")
+        .config("spark.hadoop.hadoop.security.authentication.use.kerberos.principal", "false")
+        # Add LD_PRELOAD configuration for nss_wrapper
+        .config("spark.executorEnv.LD_PRELOAD", "/opt/bitnami/common/lib/libnss_wrapper.so")
     )
     
     spark = builder.getOrCreate()
