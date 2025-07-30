@@ -22,7 +22,7 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     chmod -R 777 /tmp/.ivy2 && \
     chmod +x /entrypoint.sh
 
-# Create nss_passwd file for nss_wrapper
+# Create nss_passwd file for nss_wrapper ... is this needed? will need double check 
 RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
     chmod 644 /opt/bitnami/spark/tmp/nss_passwd
 
