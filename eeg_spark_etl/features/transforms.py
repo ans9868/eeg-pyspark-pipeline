@@ -3,6 +3,7 @@ from typing import Any, Dict
 from pyspark.sql import DataFrame
 
 
+# TODO make into UDF ? 
 def apply_transformations(
     df: DataFrame, config: Dict[str, Any], verbose: bool = True
 ) -> DataFrame:

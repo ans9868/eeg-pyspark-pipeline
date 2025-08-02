@@ -3,7 +3,7 @@ from typing import Any, Dict
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col
 
-
+# TODO make into UDF or make the feature transformation functions into UDFs? 
 def transform_features(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
     """
     Applies feature transformations to the DataFrame based on the config.

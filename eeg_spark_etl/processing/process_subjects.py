@@ -104,4 +104,10 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     if save_processed_features == "Yes":
         save_stage_hash(output_dir, "processed_features", config, processed_features_keys)
 
+    print("--------------------------------")
+    print(f"Processed features saved to: {save_features_path}")
+    print("--------------------------------")
+    print("preview of the processed features")
+    print(transformed_df.show(10))
+    print("--------------------------------")
     return {"status": "completed", "message": "processed and saved new processed_features data"}
