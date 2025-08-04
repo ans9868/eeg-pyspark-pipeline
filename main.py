@@ -11,7 +11,7 @@ from pyspark.sql import SparkSession
 from eeg_spark_etl.processing.process_subjects import process_subjects
 from eeg_spark_etl.core.session_builder import get_spark_session
 from eeg_spark_etl.core.config_loader import load_config
-from eeg_spark_etl.core.data_io import check_mounted_data, check_stage_reuse, save_stage_hash
+from eeg_spark_etl.core.data_io import check_mounted_data, check_stage_reuse_robust, save_stage_hash
 
 
 def create_stage_directories(output_dir: Path) -> None:
@@ -21,7 +21,7 @@ def create_stage_directories(output_dir: Path) -> None:
     Args:
         output_dir: The output directory path where stage directories will be created
     """
-    stages: List[str] = ["raw", "processed_features", "transformed"]
+    stages: List[str] = ["raw", "processed_subjects", "transformed"]
     
     print(f"📁 Creating stage directories...")
     for stage in stages:
@@ -119,9 +119,10 @@ def main() -> None:
     1. Parses command line arguments
     2. Loads and validates configuration
     3. Creates output directories
-    4. Checks for data reuse possibilities
-    5. Runs the PySpark processing pipeline
-    6. Reports execution time and results
+    4. Checks for existing transformed data (final output)
+    5. If transformed data exists, returns early
+    6. Otherwise, runs the PySpark processing pipeline
+    7. Reports execution time and results
     """
     parser: argparse.ArgumentParser = argparse.ArgumentParser(description="EEG Full Pipeline")
     parser.add_argument(
@@ -157,56 +158,32 @@ def main() -> None:
     # Copy config file to output directory for record keeping
     copy_config_to_output(args.config, output_path)
 
-    # Check for reuse of existing outputs
+    # Check for existing transformed data (final output)
     output_dir: Path = Path(output_path)
     
-    # ** Check raw data reuse ** 
-    # raw_reuse: str = config.get('data_input', {}).get('reuse_raw', 'No')
-    # if raw_reuse == "Yes":
-    #     raw_keys: List[str] = ["data_input"]
-    #     if check_stage_reuse(output_dir, "raw", config, raw_keys, raw_reuse):
-    #         print("🔄 Reusing existing raw data processing")
-    #     else:
-    #         print("🔄 Processing raw data (config changed or no existing output)")
-    
-    # # Check processed features reuse
-    # processed_reuse: str = config.get('data_input', {}).get('reuse_processed_features', 'No')
-    # if processed_reuse == "Yes":
-    #     processed_keys: List[str] = ["preprocessing", "feature_extraction"]
-    #     if check_stage_reuse(output_dir, "processed_features", config, processed_keys, processed_reuse):
-    #         print("🔄 Reusing existing processed features")
-    #     else:
-    #         print("🔄 Processing features (config changed or no existing output)")
-    
-    # # Check transformed output reuse
-    # transformed_reuse: str = config.get('data_input', {}).get('reuse_transformed', 'No')
-    # if transformed_reuse == "Yes":
-    #     transformed_keys: List[str] = ["transformation", "feature_extraction"]
-    #     if check_stage_reuse(output_dir, "transformed", config, transformed_keys, transformed_reuse):
-    #         print("🔄 Reusing existing transformed output")
-    #         print("✅ Pipeline completed - using existing transformed data")
-    #         return
-    #     else:
-    #         print("🔄 Processing transformed output (config changed or no existing output)")
-
+    # Check if transformed data already exists using robust checking
     transformed_reuse: str = config.get('data_input', {}).get('reuse_transformed', 'No')
     if transformed_reuse == "Yes":
-        transformed_keys: List[str] = ["transformation"]
-        if check_stage_reuse(output_dir, "transformed", config, transformed_keys, transformed_reuse):
-            print("🔄 Reusing existing transformed output")
-            print("✅ Pipeline completed - using existing transformed data")
+        transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+        can_reuse, reason = check_stage_reuse_robust(output_dir, "transformed", config, transformed_keys, transformed_reuse)
+        if can_reuse:
+            print(f"✅ {reason}")
+            print("🎯 Transformed data already exists - pipeline completed! 🎯 🎯 🎯")
+            print("   No processing needed, final output is ready.")
             return
+        else:
+            print(f"⚠️  {reason}")
+            print("🔄 Transformed data not found or config changed - proceeding with processing...")
     else:
-        print("🔄 Processing transformed output (config changed or no existing output)")
+        print("🔄 Reuse not enabled - proceeding with processing...")
 
     start_time: float = time.time()
 
     # Get Spark session
     spark: SparkSession = get_spark_session(config)
 
-    # Process subjects
+    # Process subjects (this will handle processed_subjects stage internally)
     result: Dict[str, str] = process_subjects(spark, config)
-
 
     print(f"Processing result: {result}")
 
@@ -215,7 +192,6 @@ def main() -> None:
     print(f"Total execution time: {end_time - start_time:.2f} seconds")
 
     spark.stop()
-
 
 if __name__ == "__main__":
     main()

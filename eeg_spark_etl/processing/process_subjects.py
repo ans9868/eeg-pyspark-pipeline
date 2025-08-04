@@ -7,42 +7,25 @@ from pyspark.sql.types import StructType
 
 from eeg_spark_etl.features.feature_transformations import transform_features
 from eeg_spark_etl.processing.process_subject import process_subject
-from eeg_spark_etl.core.data_io import check_stage_reuse, save_stage_hash
+from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.shema_definition import get_feature_schema
+
 
 
 def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
-    Checks for existing processed_features data with matching config hash before processing.
+    Handles processed_subjects stage and transformation stage.
+    Main.py already checked for existing transformed data, so this will always proceed to transformation.
     """
+    # Validate configuration first
+    print("🔧 Validating configuration...")
+    
     # Get output directory and project info
     project_config: Dict[str, Any] = config.get('project', {})
     project_name: str = project_config.get('name', 'eeg_pipeline')
     base_output_dir: str = project_config.get('output_dir', './data')
     output_dir: Path = Path(base_output_dir) / project_name
-    
-    # Check if we can reuse existing processed_features data
-    reuse_processed_features: str = config.get('data_input', {}).get('reuse_processed_features', 'No')
-    processed_features_keys: List[str] = ["feature_extraction", "preprocessing"]
-    
-    print(f"🔍 Checking for existing processed_features data...")
-    print(f"   Output directory: {output_dir}")
-    print(f"   Reuse flag: {reuse_processed_features}")
-    
-    # Check if we can reuse existing processed_features data
-    if check_stage_reuse(output_dir, "processed_features", config, processed_features_keys, reuse_processed_features):
-        # Try to load existing processed_features data
-        processed_features_path: Path = output_dir / "processed_features"
-        parquet_files: List[Path] = list(processed_features_path.glob("*.parquet"))
-        
-        if parquet_files:
-            # Load the first parquet file found
-            parquet_file: Path = parquet_files[0]
-            print(f"📥 Loading existing processed_features data: {parquet_file}")
-            return {"status": "completed", "message": "reused existing processed_features data"}
-        else:
-            print(f"⚠️  Hash matches but no parquet files found in {processed_features_path}")
     
     print(f"🔄 Processing subjects using DataFrames...")
     
@@ -70,44 +53,164 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     subjects_df: DataFrame = spark.createDataFrame([(subject,) for subject in subjects], ["subject"])
     print(f"   Processing {subjects_df.count()} subjects")
 
-    # Create empty DataFrame with schema upfront
-    schema: StructType = get_feature_schema()
-    combined_df: DataFrame = spark.createDataFrame([], schema)
-
-    # Process each subject and union the results
-    for subject_row in subjects_df.collect():
-        subject_id: str = subject_row["subject"]
-        print(f"   Processing subject: {subject_id}")
-        
-        # Process subject and get DataFrame
-        subject_features_df: DataFrame = process_subject(subject_id, spark)
-        
-        # Union with the combined DataFrame
-        combined_df = combined_df.union(subject_features_df)
-
-    print(f"   Total features generated: {combined_df.count()}")
-    print(f"   Schema: {combined_df.schema}")
-
-    # Apply feature transformations
-    transformed_df: DataFrame = transform_features(combined_df, config)
-
-    # Save the processed features
-    save_features_path: Path = output_dir / "processed_features"
-    save_features_path.mkdir(parents=True, exist_ok=True)
+    # ========================================
+    # CHECK FOR EXISTING PROCESSED SUBJECTS DATA
+    # ========================================
+    reuse_processed_subjects: str = config.get('data_input', {}).get('reuse_processed_subjects', 'No')
+    processed_subjects_path: Path = output_dir / "processed_subjects"
+    processed_subjects_keys: List[str] = ["feature_extraction", "preprocessing"]
     
-    print(f"💾 Saving processed_features data: {save_features_path}")
-    # ✅ CORRECT - writing to a directory
-    transformed_df.write.parquet(str(save_features_path), mode="overwrite")
+    print(f"🔍 Checking for existing processed subjects data...")
+    print(f"   Reuse flag: {reuse_processed_subjects}")
+    print(f"   Check path: {processed_subjects_path}")
     
-    # Save config hash for this stage
-    save_processed_features: str = config.get('data_input', {}).get('save_processed_features', 'No')
-    if save_processed_features == "Yes":
-        save_stage_hash(output_dir, "processed_features", config, processed_features_keys)
+    # Track whether we're reusing existing data
+    is_reusing_data: bool = False
+    
+    # Check if we can reuse existing processed subjects data
+    can_reuse, reason = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
+    
+    if can_reuse:
+        print(f"✅ {reason}")
+        try:
+            processed_subjects_df: DataFrame = load_stage_data(spark, output_dir, "processed_subjects")
+            print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
+            
+            # Skip processing and go directly to transformations
+            print("🔄 Skipping subject processing - using existing data")
+            is_reusing_data = True
+            
+        except Exception as e:
+            print(f"❌ Error loading existing data: {e}")
+            print("🔄 Proceeding with new subject processing...")
+            processed_subjects_df = None
+    else:
+        print(f"⚠️  {reason}")
+        print("🔄 Proceeding with new subject processing...")
+        processed_subjects_df = None
 
-    print("--------------------------------")
-    print(f"Processed features saved to: {save_features_path}")
-    print("--------------------------------")
-    print("preview of the processed features")
-    print(transformed_df.show(10))
-    print("--------------------------------")
-    return {"status": "completed", "message": "processed and saved new processed_features data"}
+    # ========================================
+    # PROCESS SUBJECTS (if not reusing existing data)
+    # ========================================
+    if processed_subjects_df is None:
+        print("🔄 Processing subjects using DataFrames...")
+        
+        # Create empty DataFrame with schema upfront
+        schema: StructType = get_feature_schema()
+        processed_subjects_df: DataFrame = spark.createDataFrame([], schema)
+
+        # Process each subject and union the results
+        for subject_row in subjects_df.collect():
+            subject_id: str = subject_row["subject"]
+            print(f"   Processing subject: {subject_id}")
+            
+            # Process subject and get DataFrame
+            processed_subject_df: DataFrame = process_subject(subject_id, spark)
+
+            # Union with the combined DataFrame
+            processed_subjects_df = processed_subjects_df.union(processed_subject_df)
+
+        print(f"   Total features generated: {processed_subjects_df.count()}")
+        print(f"   Schema: {processed_subjects_df.schema}")
+    else:
+        print(f"   Using existing processed subjects: {processed_subjects_df.count()} features")
+        print(f"   Schema: {processed_subjects_df.schema}")
+
+    # ========================================
+    # STEP 1: SAVE PROCESSED SUBJECTS (if configured and not reusing)
+    # ========================================
+    save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
+    
+    if save_processed_subjects == "Yes" and not is_reusing_data:
+        print("💾 STEP 1: SAVE CONFIGURED - Saving processed subjects...")
+        # Create output directory
+        save_processed_subjects_path: Path = output_dir / "processed_subjects"
+        save_processed_subjects_path.mkdir(parents=True, exist_ok=True)
+        
+        print(f"   📁 Saving to directory: {save_processed_subjects_path}")
+        print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
+
+        # Save the processed subjects
+        processed_subjects_df.write.parquet(str(save_processed_subjects_path), mode="overwrite")
+        
+        # Save config hash for this stage
+        print("   🔐 Saving configuration hash for reproducibility...")
+        save_stage_hash(output_dir, "processed_subjects", config, processed_subjects_keys)
+        
+        print("   ✅ Successfully saved processed subjects!")
+        
+        # Show preview of saved data
+        print("   📋 Preview of saved processed subjects:")
+        processed_subjects_df.show(10)
+    elif save_processed_subjects == "Yes" and is_reusing_data:
+        print("💾 STEP 1: SKIPPING SAVE - Using existing processed subjects data")
+        print("   Data already exists and is being reused, no need to save again")
+    else:
+        print("⚠️  STEP 1: SAVE NOT CONFIGURED - Skipping save of processed subjects")
+        print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
+
+    # ========================================
+    # STEP 2: FEATURE TRANSFORMATION (always proceed since main.py already checked)
+    # ========================================
+    transform_features_flag: str = config.get('data_input', {}).get('transform_features', 'Yes')
+    
+    if transform_features_flag != 'None':
+        print("🔄 STEP 2: APPLYING FEATURE TRANSFORMATIONS...")
+        transformed_df: DataFrame = transform_features(processed_subjects_df, config)
+        print(f"   Transformed features count: {transformed_df.count()}")
+        
+        # ========================================
+        # STEP 3: SAVE TRANSFORMED FEATURES (always save if configured)
+        # ========================================
+        save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
+        
+        if save_transformed == "Yes":
+            print("💾 STEP 3: SAVE CONFIGURED - Saving transformed features...")
+            
+            # Create output directory
+            save_transformed_path: Path = output_dir / "transformed"
+            save_transformed_path.mkdir(parents=True, exist_ok=True)
+            
+            print(f"   📁 Saving to directory: {save_transformed_path}")
+            print(f"   📊 Data shape: {transformed_df.count()} rows")
+            
+            # Save the transformed features
+            transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
+            
+            # Save config hash for this stage
+            print("   🔐 Saving configuration hash for reproducibility...")
+            transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+            save_stage_hash(output_dir, "transformed", config, transformed_keys)
+            
+            print("   ✅ Successfully saved transformed features!")
+            
+            # Show preview of saved data
+            print("   📋 Preview of saved transformed features:")
+            transformed_df.show(10)
+            
+        else:
+            print("⚠️  STEP 3: SAVE NOT CONFIGURED - Skipping save of transformed features")
+            print(f"   Set 'save_transformed': 'Yes' in config to save data")
+            print("   📋 Preview of transformed features (not saved):")
+            transformed_df.show(10)
+            
+        final_df = transformed_df
+        final_count = transformed_df.count()
+        
+    else:
+        print("⚠️  STEP 2: TRANSFORMATION SKIPPED - transform_features set to 'None'")
+        final_df = processed_subjects_df
+        final_count = processed_subjects_df.count()
+
+    # ========================================
+    # FINAL SUMMARY
+    # ========================================
+    print("=" * 50)
+    print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
+    print(f"   📊 Total final features: {final_count}")
+    print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
+    print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
+    print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config.get('data_input', {}).get('save_transformed', 'No') == 'Yes' else '❌ No'}")
+    print("=" * 50)
+    
+    return {"status": "completed", "message": f"processed subjects - saved_subjects:{save_processed_subjects}, transformed:{transform_features_flag != 'None'}, saved_transformed:{config.get('data_input', {}).get('save_transformed', 'No')}"}
