@@ -4,11 +4,20 @@ from typing import Any, Dict, List
 
 from pyspark.sql.types import Row
 
-
-def process_epoch(epoch_id: int, subject_id: str) -> List[Row]:
+# should make into UDTF? 
+def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any], sfreq: float) -> List[Row]:
     """
     Processes a single epoch and returns feature data matching the schema.
-    Returns a list of Row objects that match the feature schema.
+    
+    Args:
+        epoch_id: ID of the epoch being processed
+        subject_id: ID of the subject
+        epoch: MNE Epochs object containing the epoch data
+        config: Configuration dictionary
+        sfreq: Sampling frequency of the EEG data
+        
+    Returns:
+        List of Row objects that match the feature schema
     """
     # TODO: Consider switching to DataFrame return type
     # With ~170 rows per epoch, DataFrame approach would be more efficient:

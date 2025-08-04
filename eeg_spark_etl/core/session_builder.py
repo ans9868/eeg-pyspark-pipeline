@@ -19,7 +19,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
 
     builder = (
         SparkSession.builder.appName(config.get('project', {}).get('name', 'EEG_Pipeline'))
-        .master("local[*]")
+        .master(f"local[{pyspark_config['master']}]")
         .config("spark.driver.memory", f"{pyspark_config['driver_memory']}g")
         .config("spark.executor.memory", f"{pyspark_config['executor_memory']}g")
         .config("spark.executor.cores", pyspark_config['executor_cores'])
