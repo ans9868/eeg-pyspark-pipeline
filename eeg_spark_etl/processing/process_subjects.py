@@ -144,7 +144,8 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         
         # Show preview of saved data
         print("   📋 Preview of saved processed subjects:")
-        processed_subjects_df.rdd.setName("processed_subjects_combined").show(10)
+        processed_subjects_df.rdd.setName("processed_subjects_combined")
+        processed_subjects_df.show(10)
     elif save_processed_subjects == "Yes" and is_reusing_data:
         print("💾 STEP 1: SKIPPING SAVE - Using existing processed subjects data")
         print("   Data already exists and is being reused, no need to save again")
@@ -190,13 +191,15 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             
             # Show preview of saved data
             print("   📋 Preview of saved transformed features:")
-            transformed_df.rdd.setName("transformed_features").show(10)
+            transformed_df.rdd.setName("transformed_features")
+            transformed_df.show(10)
             
         else:
             print("⚠️  STEP 3: SAVE NOT CONFIGURED - Skipping save of transformed features")
             print(f"   Set 'save_transformed': 'Yes' in config to save data")
             print("   📋 Preview of transformed features (not saved):")
-            transformed_df.rdd.setName("transformed_features").show(10)
+            transformed_df.rdd.setName("transformed_features")
+            transformed_df.show(10)
             
         final_df = transformed_df
         final_count = transformed_df.rdd.setName('transformed_features').count()

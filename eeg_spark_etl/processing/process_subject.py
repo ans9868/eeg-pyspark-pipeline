@@ -6,6 +6,11 @@ from pyspark.sql.types import Row
 
 from eeg_spark_etl.processing.process_epoch import process_epoch
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
+try:
+    import mne
+except ImportError:
+    print("❌ MNE not found in process_subject.py! Docker container is not properly configured. Please check the Dockerfile and start-pipelines.py.")
+    raise ImportError("MNE not found process_subject.py. Please install it using 'pip install mne'.")
 
 
 def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]) -> DataFrame:
@@ -67,8 +72,6 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
     print(f"📥 Loading EEG data from: {subject_file_path}")
     
     try:
-        # Import MNE inside function to avoid Docker container issues with Numba (an alternative to Cython used in MNE that needs explicit write to folders for caching)
-        import mne
         
         # Load raw EEG data
         raw = mne.io.read_raw_eeglab(subject_file_path, preload=True)
