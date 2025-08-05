@@ -152,7 +152,6 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     else:
         print("⚠️  STEP 1: SAVE NOT CONFIGURED - Skipping save of processed subjects")
         print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
-
     # ========================================
     # STEP 2: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
