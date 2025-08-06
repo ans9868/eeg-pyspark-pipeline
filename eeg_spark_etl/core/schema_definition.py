@@ -5,6 +5,7 @@ def get_subject_schema() -> StructType:
     return StructType([
         StructField("SubjectID", StringType(), False),
         StructField("Group", StringType(), False),
+        StructField("Path", StringType(), False),
     ])
 
 # Features table schema 

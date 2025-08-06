@@ -13,15 +13,20 @@ except ImportError:
     raise ImportError("MNE not found process_subject.py. Please install it using 'pip install mne'.")
 
 
-def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]) -> DataFrame:
+def check_config(subject_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Processes a single subject by loading EEG data, creating epochs, and extracting features.
-    Uses config parameters for preprocessing settings and handles raw data reuse/saving.
+    Validates and extracts configuration parameters for subject processing.
+    
+    Args:
+        subject_id: ID of the subject being processed
+        config: Configuration dictionary
+        
+    Returns:
+        Dictionary containing validated config parameters
+        
+    Raises:
+        ValueError: If required config parameters are missing or invalid
     """
-    
-    print(f"🔄 Processing subject: {subject_id}")
-    
-    # Get config parameters with error handling
     try:
         # Data input settings
         data_input_config = config.get('data_input', {})
@@ -49,7 +54,11 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
         
         # Feature extraction settings
         feature_config = config.get('feature_extraction', {})
-        method = feature_config.get('method', 'Welch (default)') # what about other methods? 
+        method = feature_config.get('method', 'Welch (default)')
+        
+        # Get display settings from config
+        show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+        show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
         
         # Output settings
         project_config = config.get('project', {})
@@ -57,10 +66,35 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
         base_output_dir = project_config.get('output_dir', './data')
         output_dir = Path(base_output_dir) / project_name
         
+        # Return validated config parameters
+        return {
+            'subject_file_path': subject_file_path,
+            'window_size': window_size,
+            'sliding_window': sliding_window,
+            'reject_by_annotation': reject_by_annotation,
+            'method': method,
+            'show_intermediate_results': show_intermediate_results,
+            'show_intermediate_counts': show_intermediate_counts,
+            'project_name': project_name,
+            'output_dir': output_dir
+        }
+        
     except KeyError as e:
         raise ValueError(f"Missing required config parameter: {e}")
     except Exception as e:
         raise ValueError(f"Error parsing config: {e}")
+
+
+def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]) -> DataFrame:
+    """
+    Processes a single subject by loading EEG data, creating epochs, and extracting features.
+    Uses config parameters for preprocessing settings and handles raw data reuse/saving.
+    """
+    
+    print(f"🔄 Processing subject: {subject_id}")
+    
+    # Validate and extract config parameters
+    config_params = check_config(subject_id, config)
     
     # ========================================
     # LOAD AND PROCESS RAW EEG DATA
@@ -69,33 +103,33 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
     # - Check for existing raw data with hash validation
     # - Load existing raw data if hash matches
     # - Process raw data if no reuse possible
-    print(f"📥 Loading EEG data from: {subject_file_path}")
+    print(f"📥 Loading EEG data from: {config_params['subject_file_path']}")
     
     try:
         
         # Load raw EEG data
-        raw = mne.io.read_raw_eeglab(subject_file_path, preload=True)
+        raw = mne.io.read_raw_eeglab(config_params['subject_file_path'], preload=True)
         
         # Get sampling frequency
         sfreq = raw.info['sfreq']
         
         # Remove boundary events by marking them as BAD_boundary
-        if reject_by_annotation:
+        if config_params['reject_by_annotation']:
             for i, desc in enumerate(raw.annotations.description):
                 if 'boundary' in desc:
                     raw.annotations.description[i] = 'BAD_boundary'
         
         
         # Create epochs with sliding window # TODO: review and make sure this is correct
-        step_size = window_size - (sliding_window * window_size) # stepsize = 3 seconds - (0.5 * 3 seconds) = 1.5 seconds
-        start_times = np.arange(0, raw.times[-1] - window_size, step_size)
+        step_size = config_params['window_size'] - (config_params['sliding_window'] * config_params['window_size']) # example: stepsize = 3 seconds - (0.5 * 3 seconds) = 1.5 seconds
+        start_times = np.arange(0, raw.times[-1] - config_params['window_size'], step_size)
         events = np.array([[int(t * sfreq), 0, 1] for t in start_times])
         
         # Create epochs
         epochs = mne.Epochs(
-            raw, events, event_id=1, tmin=0, tmax=window_size,
+            raw, events, event_id=1, tmin=0, tmax=config_params['window_size'],
             baseline=None, detrend=1, preload=True, verbose=False,
-            reject_by_annotation=reject_by_annotation
+            reject_by_annotation=config_params['reject_by_annotation']
         )
         
         print(f"   ✅ Created {len(epochs)} epochs for subject {subject_id}")
@@ -109,7 +143,7 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
     print(f"🔄 Processing {len(epochs)} epochs for subject {subject_id}...")
     
     # Initialize empty DataFrame with proper schema
-    from eeg_spark_etl.core.shema_definition import get_feature_schema
+    from eeg_spark_etl.core.schema_definition import get_feature_schema
     schema = get_feature_schema()
     subject_features_df = spark.createDataFrame([], schema)
     subject_features_df.rdd.setName(f"subject_features_{subject_id}")
@@ -119,7 +153,7 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
         
         # Process epoch and get features
         try:
-            epoch_features = process_epoch(epoch_id, subject_id, epoch, config, sfreq)
+            epoch_features = process_epoch(epoch_id, subject_id, epoch, config)
             if epoch_features:
                 # Create DataFrame for this epoch's features
                 epoch_df = spark.createDataFrame(epoch_features, schema)
@@ -130,13 +164,15 @@ def process_subject(subject_id: str, spark: SparkSession, config: Dict[str, Any]
             print(f"⚠️  Error processing epoch {epoch_id} for subject {subject_id}: {e}")
             continue
     
-    print(f"   ✅ Extracted {subject_features_df.rdd.setName(f'subject_features_{subject_id}').count()} features from {len(epochs)} epochs")
+    if config_params['show_intermediate_counts']:
+        print(f"   ✅ Extracted {subject_features_df.rdd.setName(f'subject_features_{subject_id}').count()} features from {len(epochs)} epochs")
     
     # ========================================
     # RETURN FINAL DATAFRAME
     # ========================================
     if subject_features_df.rdd.setName(f'subject_features_{subject_id}').count() > 0:
-        print(f"   📊 Returning DataFrame with {subject_features_df.rdd.setName(f'subject_features_{subject_id}').count()} rows")
+        if config_params['show_intermediate_counts']:
+            print(f"   📊 Returning DataFrame with {subject_features_df.rdd.setName(f'subject_features_{subject_id}').count()} rows")
         return subject_features_df
     else:
         print(f"   ⚠️  No features extracted, returning empty DataFrame")

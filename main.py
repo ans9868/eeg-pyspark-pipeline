@@ -100,8 +100,7 @@ def copy_config_to_output(config_path: str, output_path: str) -> None:
         shutil.copy2(config_file, config_copy_path)
         print(f"📋 Config copied to output directory:")
         print(f"   Source: {config_file}")
-        print(f"   Destination: {config_copy_path}")
-        print("")
+        print(f"   Destination: {config_copy_path}\n")
         
     except PermissionError:
         print(f"⚠️  Warning: Cannot copy config file to {output_path}")
@@ -134,7 +133,7 @@ def main() -> None:
     try:
         config: Dict[str, Any] = load_config(args.config)
     except FileNotFoundError:
-        print(f"Error: Config file not found at {args.config}")
+        print(f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder")
         return
     except yaml.YAMLError as e:
         print(f"Error parsing config file: {e}")

@@ -8,7 +8,7 @@ from pyspark.sql.types import StructType
 from eeg_spark_etl.features.feature_transformations import transform_features
 from eeg_spark_etl.processing.process_subject import process_subject
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
-from eeg_spark_etl.core.shema_definition import get_feature_schema
+from eeg_spark_etl.core.schema_definition import get_feature_schema
 
 
 # should make into UDTF? 
@@ -55,7 +55,7 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     print(f"   Processing {subjects_df.rdd.setName('subjects_list').count()} subjects")
 
     # ========================================
-    # CHECK FOR EXISTING PROCESSED SUBJECTS DATA
+    # STEP 1: PROCESS SUBJECTS (Feature Extraction)
     # ========================================
     reuse_processed_subjects: str = config.get('data_input', {}).get('reuse_processed_subjects', 'No')
     processed_subjects_path: Path = output_dir / "processed_subjects"
@@ -64,6 +64,11 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     print(f"🔍 Checking for existing processed subjects data...")
     print(f"   Reuse flag: {reuse_processed_subjects}")
     print(f"   Check path: {processed_subjects_path}")
+    
+    # Get display settings from config
+    feature_config = config.get('feature_extraction', {})
+    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
     
     # Track whether we're reusing existing data
     is_reusing_data: bool = False
@@ -78,23 +83,23 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             
             # Skip processing and go directly to transformations
-            print("🔄 Skipping subject processing - using existing data")
+            print("🔄 STEP 1: SKIPPING - Using existing processed subjects data")
             is_reusing_data = True
             
         except Exception as e:
             print(f"❌ Error loading existing data: {e}")
-            print("🔄 Proceeding with new subject processing...")
+            print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
             processed_subjects_df = None
     else:
         print(f"⚠️  {reason}")
-        print("🔄 Proceeding with new subject processing...")
+        print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
         processed_subjects_df = None
 
     # ========================================
     # PROCESS SUBJECTS (if not reusing existing data)
     # ========================================
     if processed_subjects_df is None:
-        print("🔄 Processing subjects using DataFrames...")
+        print("🔄 STEP 1: PROCESSING SUBJECTS - Feature extraction...")
         
         # Create empty DataFrame with schema upfront
         schema: StructType = get_feature_schema()
@@ -113,25 +118,26 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             # Union with the combined DataFrame
             processed_subjects_df = processed_subjects_df.union(processed_subject_df)
 
-        print(f"   Total features generated: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()}")
-        print(f"   Schema: {processed_subjects_df.schema}")
+        if show_intermediate_counts:
+            print(f"   Total features generated: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()}")
     else:
-        print(f"   Using existing processed subjects: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} features")
-        print(f"   Schema: {processed_subjects_df.schema}")
+        if show_intermediate_counts:
+            print(f"   Using existing processed subjects: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} features")
 
     # ========================================
-    # STEP 1: SAVE PROCESSED SUBJECTS (if configured and not reusing)
+    # STEP 2: SAVE PROCESSED SUBJECTS (if configured and not reusing)
     # ========================================
     save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
     
     if save_processed_subjects == "Yes" and not is_reusing_data:
-        print("💾 STEP 1: SAVE CONFIGURED - Saving processed subjects...")
+        print("💾 STEP 2: SAVE CONFIGURED - Saving processed subjects...")
         # Create output directory
         save_processed_subjects_path: Path = output_dir / "processed_subjects"
         save_processed_subjects_path.mkdir(parents=True, exist_ok=True)
         
         print(f"   📁 Saving to directory: {save_processed_subjects_path}")
-        print(f"   📊 Data shape: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} rows")
+        if show_intermediate_counts:
+            print(f"   📊 Data shape: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} rows")
 
         # Save the processed subjects
         processed_subjects_df.write.parquet(str(save_processed_subjects_path), mode="overwrite")
@@ -142,41 +148,43 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         
         print("   ✅ Successfully saved processed subjects!")
         
-        # Show preview of saved data
-        print("   📋 Preview of saved processed subjects:")
-        processed_subjects_df.rdd.setName("processed_subjects_combined")
-        processed_subjects_df.show(10)
+        # Show preview of saved data if configured
+        if show_intermediate_results:
+            print("   📋 Preview of saved processed subjects:")
+            processed_subjects_df.rdd.setName("processed_subjects_combined")
+            processed_subjects_df.show(10)
     elif save_processed_subjects == "Yes" and is_reusing_data:
-        print("💾 STEP 1: SKIPPING SAVE - Using existing processed subjects data")
+        print("💾 STEP 2: SKIPPING SAVE - Using existing processed subjects data")
         print("   Data already exists and is being reused, no need to save again")
     else:
-        print("⚠️  STEP 1: SAVE NOT CONFIGURED - Skipping save of processed subjects")
+        print("⚠️  STEP 2: SAVE NOT CONFIGURED - Skipping save of processed subjects")
         print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
     # ========================================
-    # STEP 2: FEATURE TRANSFORMATION (always proceed since main.py already checked)
+    # STEP 3: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
     transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
     
     if transform_features_flag != 'None':
-        print("🔄 STEP 2: APPLYING FEATURE TRANSFORMATIONS...")
+        print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
         transformed_df: DataFrame = transform_features(processed_subjects_df, config)
         transformed_df.rdd.setName("transformed_features")
-        print(f"   Transformed features count: {transformed_df.rdd.setName('transformed_features').count()}")
+        if show_intermediate_counts:
+            print(f"   Transformed features count: {transformed_df.rdd.setName('transformed_features').count()}")
         
         # ========================================
-        # STEP 3: SAVE TRANSFORMED FEATURES (always save if configured)
+        # STEP 4: SAVE TRANSFORMED FEATURES (always save if configured)
         # ========================================
         save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
         
         if save_transformed == "Yes":
-            print("💾 STEP 3: SAVE CONFIGURED - Saving transformed features...")
+            print("💾 STEP 4: SAVE CONFIGURED - Saving transformed features...")
             
             # Create output directory
             save_transformed_path: Path = output_dir / "transformed"
             save_transformed_path.mkdir(parents=True, exist_ok=True)
             
-            print(f"   📁 Saving to directory: {save_transformed_path}")
-            print(f"   📊 Data shape: {transformed_df.rdd.setName('transformed_features').count()} rows")
+            if show_intermediate_counts:
+                print(f"   📊 Data shape: {transformed_df.rdd.setName('transformed_features').count()} rows")
             
             # Save the transformed features
             transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
@@ -188,23 +196,25 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             
             print("   ✅ Successfully saved transformed features!")
             
-            # Show preview of saved data
-            print("   📋 Preview of saved transformed features:")
-            transformed_df.rdd.setName("transformed_features")
-            transformed_df.show(10)
+            # Show preview of saved data if configured
+            if show_intermediate_results:
+                print("   📋 Preview of saved transformed features:")
+                transformed_df.rdd.setName("transformed_features")
+                transformed_df.show(10)
             
         else:
-            print("⚠️  STEP 3: SAVE NOT CONFIGURED - Skipping save of transformed features")
+            print("⚠️  STEP 4: SAVE NOT CONFIGURED - Skipping save of transformed features")
             print(f"   Set 'save_transformed': 'Yes' in config to save data")
-            print("   📋 Preview of transformed features (not saved):")
-            transformed_df.rdd.setName("transformed_features")
-            transformed_df.show(10)
+            if show_intermediate_results:
+                print("   📋 Preview of transformed features (not saved):")
+                transformed_df.rdd.setName("transformed_features")
+                transformed_df.show(10)
             
         final_df = transformed_df
         final_count = transformed_df.rdd.setName('transformed_features').count()
         
     else:
-        print("⚠️  STEP 2: TRANSFORMATION SKIPPED - transform_features set to 'None'")
+        print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
         final_df = processed_subjects_df
         final_count = processed_subjects_df.rdd.setName('processed_subjects_combined').count()
 
@@ -213,7 +223,8 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     # ========================================
     print("=" * 50)
     print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
-    print(f"   📊 Total final features: {final_count}")
+    if show_intermediate_counts:
+        print(f"   📊 Total final features: {final_count}")
     print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
     print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
     print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config.get('data_input', {}).get('save_transformed', 'No') == 'Yes' else '❌ No'}")

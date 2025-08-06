@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 from pyspark.sql.types import Row
 
 # should make into UDTF? 
-def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any], sfreq: float) -> List[Row]:
+def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any]) -> List[Row]:
     """
     Processes a single epoch and returns feature data matching the schema.
     
@@ -44,12 +44,16 @@ def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any],
     
     # Get feature extraction method from config
     feature_config = config.get('feature_extraction', {})
-    method = feature_config.get('method', 'Welch (default)')
+    method = feature_config.get('method', 'welch')
 
     
     
     # Get selected features from config
     selected_features = feature_config.get('features', [])
+
+    # Get display settings from config
+    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
 
     # need ensure that the method is valid, and that the fmin and fmax are within the range of the epoch
     if method.lower() not in ['welch', 'multitaper']:

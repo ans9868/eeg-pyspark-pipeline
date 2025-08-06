@@ -18,10 +18,12 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     mkdir -p /tmp/spark-warehouse && \
     mkdir -p /tmp/.ivy2 && \
     mkdir -p /tmp/numba_cache && \
+    mkdir -p /tmp/.cache/matplotlib && \
     chmod -R 777 /opt/bitnami/spark/tmp && \
     chmod -R 777 /tmp/spark-warehouse && \
     chmod -R 777 /tmp/.ivy2 && \
     chmod -R 777 /tmp/numba_cache && \
+    chmod -R 777 /tmp/.cache/matplotlib && \
     chmod +x /entrypoint.sh
 
 # Create nss_passwd file for nss_wrapper (required for LD_PRELOAD in session_builder.py)
@@ -32,6 +34,10 @@ RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitn
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
 ENV NUMBA_DISABLE_JIT=1
 ENV MNE_LOGGING_LEVEL=WARNING
+ENV MPLCONFIGDIR=/tmp/.cache/matplotlib
+
+# Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker)
+ENV LD_PRELOAD=/opt/bitnami/common/lib/libnss_wrapper.so
 
 # should copy the conf file here i think
 

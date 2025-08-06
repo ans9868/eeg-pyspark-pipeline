@@ -95,7 +95,7 @@ chmod +x check_types.sh
 
 ### Schema Components
 
-#### `shema_definition.py`
+#### `schema_definition.py`
 - Added explicit imports instead of `*`
 - Return types: `-> StructType`
 
