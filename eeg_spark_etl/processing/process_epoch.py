@@ -1,25 +1,23 @@
 import random
 import string
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Iterator
 
 from pyspark.sql.types import Row
 
 # should make into UDTF? 
-def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any]) -> List[Row]:
+def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Dict[str, Any]) -> Iterator[Row]:
     """
-    Processes a single epoch and returns feature data matching the schema.
+    Processes a single epoch and yields feature data matching the schema.
     
     Args:
         epoch_id: ID of the epoch being processed
         subject_id: ID of the subject
         epoch: MNE Epochs object containing the epoch data
         config: Configuration dictionary
-        sfreq: Sampling frequency of the EEG data
         
-    Returns:
-        List of Row objects that match the feature schema
+    Yields:
+        Row objects that match the feature schema
     """
-    features: List[Row] = []
     
     # Get frequency bands from config
     preprocessing_config = config.get('preprocessing', {})
@@ -88,9 +86,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch, config: Dict[str, Any])
                 FeatureValue=float(band_power),
                 table_type="epoch"
             )
-            features.append(feature_row)
-    
-    return features
+            yield feature_row
 
 
 '''

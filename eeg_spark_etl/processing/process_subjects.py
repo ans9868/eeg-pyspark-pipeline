@@ -1,14 +1,15 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from pathlib import Path
 import os
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import StructType
+from pyspark.sql.functions import lit
 
 from eeg_spark_etl.features.feature_transformations import transform_features
-from eeg_spark_etl.processing.process_subject import process_subject
+from eeg_spark_etl.processing.process_subject import ProcessSubjectUDTF
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
-from eeg_spark_etl.core.schema_definition import get_feature_schema
+from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 
 
 # should make into UDTF? 
@@ -29,30 +30,48 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     
     print(f"🔄 Processing subjects using DataFrames...")
     
-    # Extract subjects from the config
+    # Extract subjects from the config and create DataFrame with proper schema
     groups: Dict[str, List[str]] = config.get("data_input", {}).get("groups", {})
-    file_paths: List[str] = [path for group_paths in groups.values() for path in group_paths]
     
-    # Extract subject IDs from file paths (assuming format like /path/to/sub-001/...)
-    subjects: List[str] = []
-    for file_path in file_paths:
-        # Extract subject ID from path (e.g., "sub-001" from "/path/to/sub-001/eeg/...")
-        path_parts = file_path.split('/')
-        for part in path_parts:
-            if part.startswith('sub-'):
-                subjects.append(part)
-                break
-        else:
-            # Fallback: use filename as subject ID
-            import os
-            filename = os.path.basename(file_path)
-            fallback_subject_id = filename.split('_')[0] if '_' in filename else filename
-            subjects.append(fallback_subject_id)
-
-    # Create DataFrame from subjects
-    subjects_df: DataFrame = spark.createDataFrame([(subject,) for subject in subjects], ["subject"])
-    subjects_df.rdd.setName("subjects_list")
-    print(f"   Processing {subjects_df.rdd.setName('subjects_list').count()} subjects")
+    # Create list of subject data with group information
+    subject_data: List[Tuple[str, str, str]] = []
+    
+    for group_name, file_paths in groups.items():
+        for file_path in file_paths:
+            # Extract subject ID from path (e.g., "sub-001" from "/path/to/sub-001/eeg/...")
+            path_parts = file_path.split('/')
+            subject_id = None
+            
+            # Look for subject ID in path parts
+            for part in path_parts:
+                if part.startswith('sub-'):
+                    subject_id = part
+                    break
+            
+            # Fallback: use filename as subject ID (after last '/' or '\')
+            if subject_id is None:
+                import os
+                filename = os.path.basename(file_path)
+                # Remove file extension if present
+                subject_id = os.path.splitext(filename)[0]
+            
+            # Add to subject data with group information
+            subject_data.append((subject_id, group_name, file_path))
+    
+    # Create DataFrame from subjects using proper schema
+    subjects_metadata_df: DataFrame = spark.createDataFrame(subject_data, get_subject_schema())
+    subjects_metadata_df.rdd.setName("subjects_list")
+    print(f"   Processing {subjects_metadata_df.rdd.setName('subjects_list').count()} subjects")
+    
+    # Get display settings from config
+    feature_config = config.get('feature_extraction', {})
+    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
+    
+    # Show DataFrame structure for debugging
+    if show_intermediate_results:
+        print("   📋 Subjects DataFrame structure:")
+        subjects_metadata_df.show(truncate=False)
 
     # ========================================
     # STEP 1: PROCESS SUBJECTS (Feature Extraction)
@@ -65,21 +84,19 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     print(f"   Reuse flag: {reuse_processed_subjects}")
     print(f"   Check path: {processed_subjects_path}")
     
-    # Get display settings from config
-    feature_config = config.get('feature_extraction', {})
-    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
-    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
-    
     # Track whether we're reusing existing data
     is_reusing_data: bool = False
     
     # Check if we can reuse existing processed subjects data
     can_reuse, reason = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
     
+    # Initialize processed_subjects_df
+    processed_subjects_df: DataFrame = spark.createDataFrame([], get_feature_schema())
+    
     if can_reuse:
         print(f"✅ {reason}")
         try:
-            processed_subjects_df: DataFrame = load_stage_data(spark, output_dir, "processed_subjects")
+            processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects")
             print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             
             # Skip processing and go directly to transformations
@@ -89,37 +106,40 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         except Exception as e:
             print(f"❌ Error loading existing data: {e}")
             print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
-            processed_subjects_df = None
     else:
         print(f"⚠️  {reason}")
         print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
-        processed_subjects_df = None
 
     # ========================================
-    # PROCESS SUBJECTS (if not reusing existing data)
+    # PROCESS SUBJECTS (if not reusing existing data) - UDTF Approach
     # ========================================
-    if processed_subjects_df is None:
-        print("🔄 STEP 1: PROCESSING SUBJECTS - Feature extraction...")
+    if not is_reusing_data:
+        print("🔄 STEP 1: PROCESSING SUBJECTS - Feature extraction using UDTF...")
         
-        # Create empty DataFrame with schema upfront
-        schema: StructType = get_feature_schema()
-        processed_subjects_df: DataFrame = spark.createDataFrame([], schema)
-        processed_subjects_df.rdd.setName("processed_subjects_combined")
-
-        # Process each subject and union the results
-        for subject_row in subjects_df.collect():
-            subject_id: str = subject_row["subject"]
-            print(f"   Processing subject: {subject_id}")
-            
-            # Process subject and get DataFrame
-            processed_subject_df: DataFrame = process_subject(subject_id, spark, config)
-            processed_subject_df.rdd.setName(f"processed_subject_{subject_id}")
-
-            # Union with the combined DataFrame
-            processed_subjects_df = processed_subjects_df.union(processed_subject_df)
+        # Convert config to JSON string for UDTF
+        import json
+        config_json = json.dumps(config)
+        # Use UDTF with SQL TABLE pattern (matching the example FilterUDTF approach)
+        print("   🔄 Using UDTF approach: SQL with TABLE ProcessSubjectUDTF")
+        
+        # Register the UDTF with Spark
+        spark.udtf.register("ProcessSubjectUDTF", ProcessSubjectUDTF)
+        
+        # Add config column to subjects DataFrame
+        subjects_with_config_df = subjects_metadata_df.withColumn("config", lit(config_json))
+        subjects_with_config_df.createOrReplaceTempView("subjects_metadata")
+        
+        # Execute SQL with TABLE pattern
+        sql_query = """
+        SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
+        """
+        
+        print(f"   🔍 SQL Query: {sql_query}")
+        processed_subjects_df = spark.sql(sql_query)
+        processed_subjects_df.rdd.setName("processed_subjects_udtf")
 
         if show_intermediate_counts:
-            print(f"   Total features generated: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()}")
+            print(f"   Total features generated: {processed_subjects_df.rdd.setName('processed_subjects_udtf').count()}")
     else:
         if show_intermediate_counts:
             print(f"   Using existing processed subjects: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} features")
