@@ -61,12 +61,16 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     # Create DataFrame from subjects using proper schema
     subjects_metadata_df: DataFrame = spark.createDataFrame(subject_data, get_subject_schema())
     subjects_metadata_df.rdd.setName("subjects_list")
-    print(f"   Processing {subjects_metadata_df.rdd.setName('subjects_list').count()} subjects")
     
     # Get display settings from config
     feature_config = config.get('feature_extraction', {})
     show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
     show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
+    
+    if show_intermediate_counts:
+        print(f"   Processing {subjects_metadata_df.rdd.setName('subjects_list').count()} subjects")
+    else:
+        print(f"   Processing subjects...")
     
     # Show DataFrame structure for debugging
     if show_intermediate_results:
@@ -92,12 +96,16 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
     
     # Initialize processed_subjects_df
     processed_subjects_df: DataFrame = spark.createDataFrame([], get_feature_schema())
+    processed_subjects_df.rdd.setName("processed_subjects_df")
     
     if can_reuse:
         print(f"✅ {reason}")
         try:
             processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects")
-            print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
+            if show_intermediate_counts:
+                print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
+            else:
+                print(f"   ✅ Loaded existing processed subjects")
             
             # Skip processing and go directly to transformations
             print("🔄 STEP 1: SKIPPING - Using existing processed subjects data")
@@ -131,18 +139,25 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         
         # Execute SQL with TABLE pattern
         sql_query = """
+        -- Process subjects using UDTF for EEG feature extraction
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
         
         print(f"   🔍 SQL Query: {sql_query}")
         processed_subjects_df = spark.sql(sql_query)
-        processed_subjects_df.rdd.setName("processed_subjects_udtf")
+        processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
 
         if show_intermediate_counts:
-            print(f"   Total features generated: {processed_subjects_df.rdd.setName('processed_subjects_udtf').count()}")
+            processed_subjects_df.rdd.setName("count_processed_subjects_features")
+            print(f"   Total features generated: {processed_subjects_df.count()}")
     else:
         if show_intermediate_counts:
-            print(f"   Using existing processed subjects: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} features")
+            processed_subjects_df.rdd.setName("count_existing_processed_subjects")
+            print(f"   Using existing processed subjects: {processed_subjects_df.count()} features")
+
+    if show_intermediate_results:
+        print(f"   Preview of processed subjects:")
+        processed_subjects_df.show(10)
 
     # ========================================
     # STEP 2: SAVE PROCESSED SUBJECTS (if configured and not reusing)
@@ -157,9 +172,11 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         
         print(f"   📁 Saving to directory: {save_processed_subjects_path}")
         if show_intermediate_counts:
-            print(f"   📊 Data shape: {processed_subjects_df.rdd.setName('processed_subjects_combined').count()} rows")
+            processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
+            print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
 
         # Save the processed subjects
+        processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
         processed_subjects_df.write.parquet(str(save_processed_subjects_path), mode="overwrite")
         
         # Save config hash for this stage
@@ -189,7 +206,8 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
         transformed_df: DataFrame = transform_features(processed_subjects_df, config)
         transformed_df.rdd.setName("transformed_features")
         if show_intermediate_counts:
-            print(f"   Transformed features count: {transformed_df.rdd.setName('transformed_features').count()}")
+            transformed_df.rdd.setName("count_transformed_features")
+            print(f"   Transformed features count: {transformed_df.count()}")
         
         # ========================================
         # STEP 4: SAVE TRANSFORMED FEATURES (always save if configured)
@@ -204,9 +222,11 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
             save_transformed_path.mkdir(parents=True, exist_ok=True)
             
             if show_intermediate_counts:
-                print(f"   📊 Data shape: {transformed_df.rdd.setName('transformed_features').count()} rows")
+                transformed_df.rdd.setName("count_transformed_features_for_save")
+                print(f"   📊 Data shape: {transformed_df.count()} rows")
             
             # Save the transformed features
+            transformed_df.rdd.setName("save_transformed_features_parquet")
             transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
             
             # Save config hash for this stage
@@ -231,12 +251,16 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, s
                 transformed_df.show(10)
             
         final_df = transformed_df
-        final_count = transformed_df.rdd.setName('transformed_features').count()
+        if show_intermediate_counts:
+            final_df.rdd.setName("count_final_transformed_features")
+            final_count = final_df.count()
         
     else:
         print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
         final_df = processed_subjects_df
-        final_count = processed_subjects_df.rdd.setName('processed_subjects_combined').count()
+        if show_intermediate_counts:
+            final_df.rdd.setName("count_final_processed_subjects")
+            final_count = final_df.count()
 
     # ========================================
     # FINAL SUMMARY

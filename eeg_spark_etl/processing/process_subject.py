@@ -111,6 +111,17 @@ class ProcessSubjectUDTF:
         # Validate and extract config parameters
         config_params = check_config(subject_id, config, path)
         
+        # Extract display settings from config for local use
+        feature_config = config.get('feature_extraction', {})
+        show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+        show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
+        
+        # Debug: Print config settings for troubleshooting
+        if show_intermediate_counts:
+            print(f"   🔧 Config: show_intermediate_counts={show_intermediate_counts}, show_intermediate_results={show_intermediate_results}")
+        elif show_intermediate_results:
+            print(f"   🔧 Config: show_intermediate_results={show_intermediate_results}")
+
         # ========================================
         # LOAD AND PROCESS RAW EEG DATA
         # ========================================
@@ -165,25 +176,30 @@ class ProcessSubjectUDTF:
             # Process epoch and get features
             try:
                 epoch_features = process_epoch(epoch_id, subject_id, epoch, config)
-                # Yield all epoch features directly using yield from ??? 
-                for feature in epoch_features:
-                    feature_count += 1
-                    yield feature
+                if config_params['show_intermediate_results']: # verbose output
+                    for feature in epoch_features: 
+                        feature_count += 1
+                        yield feature
+                else:
+                    yield from epoch_features #slightly more efficient
             except Exception as e:
                 print(f"⚠️  Error processing epoch {epoch_id} for subject {subject_id}: {e}")
                 continue
         
-        if config_params['show_intermediate_counts']:
-            print(f"   ✅ Extracted {feature_count} features from {len(epochs)} epochs")
-        
         # ========================================
         # UDTF COMPLETE
         # ========================================
-        if feature_count > 0:
-            if config_params['show_intermediate_counts']:
+        if show_intermediate_counts:
+            if feature_count > 0:
+                print(f"   ✅ Extracted {feature_count} features from {len(epochs)} epochs")
                 print(f"   📊 UDTF yielded {feature_count} rows")
-        else:
-            print(f"   ⚠️  No features extracted from UDTF")
+            else:
+                print(f"   ⚠️  No features extracted from UDTF")
+        elif show_intermediate_results:
+            if feature_count > 0:
+                print(f"   ✅ Processed {len(epochs)} epochs for subject {subject_id}")
+            else:
+                print(f"   ⚠️  No features extracted from UDTF")
 
 
 # def test_process_subject_udtf(spark):
