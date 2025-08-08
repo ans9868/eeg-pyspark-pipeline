@@ -10,9 +10,12 @@ from pyspark.sql import SparkSession
 
 from eeg_spark_etl.processing.process_subjects import process_subjects
 from eeg_spark_etl.core.session_builder import get_spark_session
-from eeg_spark_etl.core.config_loader import load_config
+from eeg_spark_etl.core.config_loader import ConfigManager, load_config
 from eeg_spark_etl.core.data_io import check_mounted_data, check_stage_reuse_robust, save_stage_hash
+from eeg_spark_etl.core.global_config import set_global_broadcast_config
 
+# global global_broadcast_config
+global_broadcast_config = None
 
 def create_stage_directories(output_dir: Path) -> None:
     """
@@ -123,15 +126,17 @@ def main() -> None:
     6. Otherwise, runs the PySpark processing pipeline
     7. Reports execution time and results
     """
+    abs_start_time: float = time.time()
     parser: argparse.ArgumentParser = argparse.ArgumentParser(description="EEG Full Pipeline")
     parser.add_argument(
         "--config", type=str, required=True, help="Path to the config file"
     )
     args: argparse.Namespace = parser.parse_args()
 
-    # Load config file using the package's config loader
+    # Initialize ConfigManager and load config
     try:
-        config: Dict[str, Any] = load_config(args.config)
+        config_manager = ConfigManager(args.config)
+        config = config_manager.get_raw_config()  # For backward compatibility
     except FileNotFoundError:
         print(f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder")
         return
@@ -143,6 +148,17 @@ def main() -> None:
     if not check_mounted_data(config):
         print("Error: Some data paths are not accessible. Please check the configuration.")
         return
+        
+    # Get Spark session early to set up broadcast
+    spark: SparkSession = get_spark_session(config)
+    
+    # Create global broadcast variable
+    from eeg_spark_etl.core.global_config import set_global_broadcast_config
+    broadcast_var = spark.sparkContext.broadcast(config_manager)
+    set_global_broadcast_config(broadcast_var)
+    print("\n🌐 Global Config Broadcast initialized!")
+    print("   All functions will access via: from eeg_spark_etl.core.global_config import get_global_broadcast_config")
+    print("   ConfigManager methods available\n")
 
     # Create output directory structure
     try:
@@ -176,19 +192,17 @@ def main() -> None:
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
 
-    start_time: float = time.time()
-
-    # Get Spark session
-    spark: SparkSession = get_spark_session(config)
-
     # Process subjects (this will handle processed_subjects stage internally)
+    spark_start_time: float = time.time()
+    # result: Dict[str, str] = process_subjects(spark, config, broadcast_config)
     result: Dict[str, str] = process_subjects(spark, config)
 
     print(f"Processing result: {result}")
 
-    end_time: float = time.time()
+    spark_end_time: float = time.time()
 
-    print(f"Total execution time: {end_time - start_time:.2f} seconds")
+    print(f"Total execution spark execution time: {spark_end_time - spark_start_time:.2f} seconds")
+    print(f"Total execution time: {spark_end_time - abs_start_time:.2f} seconds")
 
     spark.stop()
 

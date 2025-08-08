@@ -1,7 +1,277 @@
 import yaml
-from typing import Any, Dict, Union, cast
+from typing import Any, Dict, Union, cast, List
+from pathlib import Path
+from pyspark.broadcast import Broadcast
 
 
+class ConfigManager:
+    """
+    Centralized config management with broadcast support for UDTFs.
+    """
+    
+    def __init__(self, config_path: str, spark_session=None):
+        self.config_path = config_path
+        self.raw_config = self._load_config()
+        self._validate_config()
+        
+        # Initialize broadcast variable as None - will be set later when needed
+        self.broadcast_var = None
+    
+    def _load_config(self) -> Dict[str, Any]:
+        """Load config from YAML file"""
+        print(f"🔧 Loading configuration from: {self.config_path}")
+        
+        with open(self.config_path, "r") as f:
+            config = cast(Dict[str, Any], yaml.safe_load(f))
+        
+        print("📋 Configuration loaded successfully!")
+        return config
+    
+    def _validate_config(self, required_sections: List[str] = ['project', 'data_input', 'preprocessing']):
+        """Validate required config sections and their contents"""
+        
+        # Check if sections exist
+        for section in required_sections:
+            if section not in self.raw_config:
+                raise ValueError(f"Missing required config section: {section}")
+        
+        # Check if sections are empty
+        for section in required_sections:
+            if not self.raw_config[section]:
+                raise ValueError(f"Config section '{section}' is empty")
+        
+        # Validate specific section contents
+        if 'project' in self.raw_config: self._validate_project_config()
+        if 'data_input' in self.raw_config: self._validate_data_input_config()
+        if 'preprocessing' in self.raw_config: self._validate_preprocessing_config()
+        
+        # Validate PySpark config if present
+        if 'pyspark' in self.raw_config: self._validate_pyspark_config()
+    
+    def _validate_project_config(self):
+        """Validate project configuration"""
+        project_config = self.raw_config.get('project', {})
+        
+        required_project_fields = ['name', 'output_dir']
+        for field in required_project_fields:
+            if field not in project_config:
+                raise ValueError(f"Missing required project field: {field}")
+            if not project_config[field]:
+                raise ValueError(f"Project field '{field}' is empty")
+    
+    def _validate_data_input_config(self):
+        """Validate data input configuration"""
+        data_input_config = self.raw_config.get('data_input', {})
+        
+        # Check groups
+        if 'groups' not in data_input_config:
+            raise ValueError("Missing 'groups' in data_input section")
+        
+        groups = data_input_config['groups']
+        if not groups:
+            raise ValueError("Data input 'groups' section is empty")
+        
+        # Check each group has files
+        for group_name, file_paths in groups.items():
+            if not file_paths:
+                raise ValueError(f"Group '{group_name}' has no file paths")
+            if not isinstance(file_paths, list):
+                raise ValueError(f"Group '{group_name}' file_paths must be a list")
+            if len(file_paths) == 0:
+                raise ValueError(f"Group '{group_name}' has empty file paths list")
+    
+    def _validate_preprocessing_config(self):
+        """Validate preprocessing configuration"""
+        preprocessing_config = self.raw_config.get('preprocessing', {})
+        
+        # Check required preprocessing fields
+        required_preprocessing_fields = ['window_size', 'sliding_window']
+        for field in required_preprocessing_fields:
+            if field not in preprocessing_config:
+                raise ValueError(f"Missing required preprocessing field: {field}")
+            if preprocessing_config[field] is None:
+                raise ValueError(f"Preprocessing field '{field}' is None")
+        
+        # Check bands if present
+        if 'bands' in preprocessing_config:
+            bands = preprocessing_config['bands']
+            if not bands:
+                raise ValueError("Preprocessing 'bands' section is empty")
+    
+    def _validate_pyspark_config(self):
+        """Validate PySpark configuration"""
+        pyspark_config = self.raw_config.get('pyspark', {})
+        
+        # Check required PySpark fields
+        required_pyspark_fields = ['master', 'driver_memory', 'executor_memory', 'executor_cores', 'shuffle_partitions']
+        for field in required_pyspark_fields:
+            if field not in pyspark_config:
+                raise ValueError(f"Missing required PySpark field: {field}")
+            if pyspark_config[field] is None:
+                raise ValueError(f"PySpark field '{field}' is None")
+    
+    # ========================================
+    # PROPERTIES FOR CLEAN ACCESS
+    # ========================================
+    @property
+    def show_intermediate_counts(self) -> bool:
+        """Get show_intermediate_counts setting"""
+        return self.raw_config.get('feature_extraction', {}).get('show_intermediate_counts', 'No') == 'Yes'
+    
+    @property
+    def show_intermediate_results(self) -> bool:
+        """Get show_intermediate_results setting"""
+        return self.raw_config.get('feature_extraction', {}).get('show_intermediate_results', 'No') == 'Yes'
+    
+    @property
+    def window_size(self) -> float:
+        """Get window size setting"""
+        return self.raw_config.get('preprocessing', {}).get('window_size', 3.0)
+    
+    @property
+    def sliding_window(self) -> float:
+        """Get sliding window setting"""
+        return self.raw_config.get('preprocessing', {}).get('sliding_window', 0.5)
+    
+    @property
+    def reject_by_annotation(self) -> bool:
+        """Get reject_by_annotation setting"""
+        return self.raw_config.get('preprocessing', {}).get('reject_by_annotation', 'Yes') == 'Yes'
+    
+    @property
+    def method(self) -> str:
+        """Get feature extraction method"""
+        return self.raw_config.get('feature_extraction', {}).get('method', 'Welch (default)')
+     
+    @property
+    def save_transformed(self) -> bool:
+        """Get save_transformed setting"""
+        return self.raw_config.get('data_input', {}).get('save_transformed', 'No') == 'Yes'
+
+    @property
+    def reuse_transformed(self) -> bool:  
+        """Get reuse_transformed setting as string"""
+        return self.raw_config.get('data_input', {}).get('reuse_transformed', 'No') == 'Yes'
+    
+    @property
+    def save_processed_subjects(self) -> bool:
+        """Get save_processed_subjects setting"""
+        return self.raw_config.get('data_input', {}).get('save_processed_subjects', 'No') == 'Yes'
+
+   
+    @property
+    def reuse_processed_subjects(self) -> bool:
+        """Get reuse_processed_subjects setting as string"""
+        return self.raw_config.get('data_input', {}).get('reuse_processed_subjects', 'No') == 'Yes'
+    
+    @property
+    def transform_features_flag(self) -> str:
+        """Get transform_features_flag setting"""
+        return self.raw_config.get('feature_transformation', {}).get('transformations', 'None')
+    
+    @property
+    def project_name(self) -> str:
+        """Get project name"""
+        return self.raw_config.get('project', {}).get('name', 'eeg_pipeline')
+    
+    @property
+    def base_output_dir(self) -> str:
+        """Get base output directory"""
+        return self.raw_config.get('project', {}).get('output_dir', './data')
+    
+    @property
+    def groups(self) -> Dict[str, list]:
+        """Get data groups"""
+        return self.raw_config.get('data_input', {}).get('groups', {})
+    
+    @property
+    def processed_subjects_keys(self) -> List[str]:
+        """Get processed subjects config keys for hash validation"""
+        return ["feature_extraction", "preprocessing"]
+    
+    @property
+    def transformed_keys(self) -> List[str]:
+        """Get transformed config keys for hash validation"""
+        return ["feature_transformation", "feature_extraction"]
+    
+    # ========================================
+    # CONFIG SECTIONS
+    # ========================================
+    def get_project_config(self) -> Dict[str, Any]:
+        """Get project configuration"""
+        return self.raw_config.get('project', {})
+    
+    def get_data_input_config(self) -> Dict[str, Any]:
+        """Get data input configuration"""
+        return self.raw_config.get('data_input', {})
+    
+    def get_preprocessing_config(self) -> Dict[str, Any]:
+        """Get preprocessing configuration"""
+        return self.raw_config.get('preprocessing', {})
+    
+    def get_feature_extraction_config(self) -> Dict[str, Any]:
+        """Get feature extraction configuration"""
+        return self.raw_config.get('feature_extraction', {})
+    
+    def get_feature_transformation_config(self) -> Dict[str, Any]:
+        """Get feature transformation configuration"""
+        return self.raw_config.get('feature_transformation', {})
+    
+    def get_pyspark_config(self) -> Dict[str, Any]:
+        """Get PySpark configuration"""
+        return self.raw_config.get('pyspark', {})
+    
+    # ========================================
+    # SCHEMA METHODS
+    # ========================================
+    def get_subject_schema(self):
+        """Get subject schema for DataFrame creation"""
+        from eeg_spark_etl.core.schema_definition import get_subject_schema
+        return get_subject_schema()
+    
+    def get_feature_schema(self):
+        """Get feature schema for DataFrame creation"""
+        from eeg_spark_etl.core.schema_definition import get_feature_schema
+        return get_feature_schema()
+    
+    # ========================================
+    # UDTF COMPATIBILITY
+    # ========================================
+    def get_raw_config(self) -> Dict[str, Any]:
+        """Get raw config dict for backward compatibility"""
+        return self.raw_config
+    
+    # ========================================
+    # UTILITY METHODS
+    # ========================================
+    def get_output_dir(self) -> Path:
+        """Get output directory path"""
+        project_config = self.get_project_config()
+        base_output_dir = project_config.get('output_dir', './data')
+        project_name = project_config.get('name', 'eeg_pipeline')
+        return Path(base_output_dir) / project_name
+    
+    def get_groups(self) -> Dict[str, list]:
+        """Get data groups"""
+        return self.groups
+    
+    def print_summary(self) -> None:
+        """Print config summary"""
+        print(f"   Project: {self.get_project_config().get('name', 'N/A')}")
+        print(f"   Experiment Type: {self.get_project_config().get('experiment_type', 'N/A')}")
+        print(f"   Artifact Removal: {self.get_project_config().get('artifact_removal', 'N/A')}")
+        print(f"   Output Directory: {self.get_output_dir()}")
+        print(f"   Data Groups: {len(self.get_groups())} groups found")
+        print(f"   Preprocessing Bands: {len(self.get_preprocessing_config().get('bands', {}))} bands")
+        print(f"   Window Size: {self.window_size}")
+        print(f"   Sliding Window: {self.sliding_window}")
+        print(f"   Feature Extraction Method: {self.method}")
+        print(f"   Show Intermediate Counts: {self.show_intermediate_counts}")
+        print(f"   Show Intermediate Results: {self.show_intermediate_results}")
+
+
+
+# Keep this for reference
 def load_config(path: str, verbose: bool = True) -> Dict[str, Any]:
     if verbose:
         print(f"🔧 Loading configuration from: {path}")

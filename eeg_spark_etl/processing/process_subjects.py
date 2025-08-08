@@ -11,14 +11,37 @@ from eeg_spark_etl.processing.process_subject import ProcessSubjectUDTF
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 
-
 # should make into UDTF? 
-def process_subjects(spark: SparkSession, config: Dict[str, Any]) -> Dict[str, str]:
+def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
     Handles processed_subjects stage and transformation stage.
     Main.py already checked for existing transformed data, so this will always proceed to transformation.
     """
+    # Always use global broadcast config
+    try:
+        from eeg_spark_etl.core.global_config import get_global_broadcast_config
+        global_broadcast_config = get_global_broadcast_config()
+        
+        print(f"🔍 Debug: global_broadcast_config = {global_broadcast_config}")
+        print(f"🔍 Debug: type = {type(global_broadcast_config)}")
+        
+        if global_broadcast_config is not None:
+            print("🌐 process_subjects: Using global broadcast ConfigManager")
+            try:
+                config_manager = global_broadcast_config.value
+                print(f"   📋 ConfigManager project: {config_manager.project_name}")
+                config = config_manager.get_raw_config()
+            except Exception as e:
+                print(f"❌ Error accessing global broadcast config: {e}")
+                raise ValueError("Global broadcast config failed - cannot proceed")
+        else:
+            print("❌ Global broadcast config not available")
+            raise ValueError("Global broadcast config not initialized - cannot proceed")
+    except ImportError as e:
+        print(f"❌ Global broadcast config module not found: {e}")
+        raise ValueError("Global broadcast config module not available")
+    
     # Validate configuration first
     print("🔧 Validating configuration...")
     

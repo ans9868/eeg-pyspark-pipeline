@@ -5,7 +5,30 @@ from typing import Any, Dict, List, Iterator
 from pyspark.sql.types import Row
 
 # should make into UDTF? 
-def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Dict[str, Any]) -> Iterator[Row]:
+def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Dict[str, Any] = None) -> Iterator[Row]:
+    # Use the config passed from the UDTF (which already has the broadcast config resolved)
+    if config is None:
+        # Fallback to global broadcast config if no config passed
+        try:
+            from eeg_spark_etl.core.global_config import global_broadcast_config
+            if global_broadcast_config is not None:
+                print("🌐 process_epoch: Using global broadcast ConfigManager")
+                try:
+                    config_manager = global_broadcast_config.value
+                    print(f"   📋 ConfigManager project: {config_manager.project_name}")
+                    config = config_manager.get_raw_config()
+                except Exception as e:
+                    print(f"❌ Error accessing global broadcast config: {e}")
+                    raise ValueError("Global broadcast config failed - cannot proceed")
+            else:
+                print("❌ Global broadcast config not available")
+                raise ValueError("Global broadcast config not initialized - cannot proceed")
+        except ImportError:
+            print("❌ Global broadcast config module not found")
+            raise ValueError("Global broadcast config module not available")
+    else:
+        print(f"ℹ️  process_epoch - {epoch_id}: Using config passed from UDTF (config type: {type(config)})")
+        # Config is already resolved by the UDTF, so we can use it directly
     """
     Processes a single epoch and yields feature data matching the schema.
     

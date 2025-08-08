@@ -8,11 +8,8 @@ from eeg_spark_etl.core.schema_definition import get_feature_schema
 
 from eeg_spark_etl.processing.process_epoch import process_epoch
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
-try:
-    import mne
-except ImportError:
-    print("❌ MNE not found in process_subject.py! Docker container is not properly configured. Please check the Dockerfile and start-pipelines.py.")
-    raise ImportError("MNE not found process_subject.py. Please install it using 'pip install mne'.")
+
+
 
 
 def check_config(subject_id: str, config: Dict[str, Any], file_path: str) -> Dict[str, Any]:
@@ -86,6 +83,8 @@ class ProcessSubjectUDTF:
     """
     
     def __init__(self) -> None:
+        """Initialize UDTF - config will be accessed in eval method"""
+        # UDTF initialization - config will be accessed when needed
         pass
     
     def eval(self, row: Row) -> Iterator[Row]:
@@ -104,9 +103,25 @@ class ProcessSubjectUDTF:
         
         print(f"🔄 Processing subject: {subject_id}")
         
-        # Parse config from JSON string
-        import json
-        config = json.loads(config_json)
+        # Try to access broadcast config, fall back to JSON config
+        try:
+            from eeg_spark_etl.core.global_config import get_global_broadcast_config
+            global_broadcast_config = get_global_broadcast_config()
+            print(f"🔍 Debug: global_broadcast_config = {global_broadcast_config}")
+            print(f"🔍 Debug: type = {type(global_broadcast_config)}")
+            
+            if global_broadcast_config is not None:
+                print(f"🌐 ProcessSubjectUDTF eval: Using global broadcast ConfigManager")
+                config_manager = global_broadcast_config.value
+                config = config_manager.get_raw_config()
+            else:
+                print(f"ℹ️  ProcessSubjectUDTF eval: Using JSON config from row")
+                import json
+                config = json.loads(config_json)
+        except Exception as e:
+            print(f"ℹ️  ProcessSubjectUDTF eval: Using JSON config (broadcast error: {e})")
+            import json
+            config = json.loads(config_json)
         
         # Validate and extract config parameters
         config_params = check_config(subject_id, config, path)
@@ -132,6 +147,8 @@ class ProcessSubjectUDTF:
         print(f"📥 Loading EEG data from: {config_params['subject_file_path']}")
         
         try:
+            # Import mne in the worker context
+            import mne
             
             # Load raw EEG data
             raw = mne.io.read_raw_eeglab(config_params['subject_file_path'], preload=True)
