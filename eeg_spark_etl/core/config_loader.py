@@ -1,12 +1,9 @@
 import yaml
 from typing import Any, Dict, Union, cast, List
 from pathlib import Path
-from pyspark.broadcast import Broadcast
-
-
 class ConfigManager:
     """
-    Centralized config management with broadcast support for UDTFs.
+    Centralized config management for the EEG pipeline.
     """
     
     def __init__(self, config_path: str, spark_session=None):
@@ -14,8 +11,7 @@ class ConfigManager:
         self.raw_config = self._load_config()
         self._validate_config()
         
-        # Initialize broadcast variable as None - will be set later when needed
-        self.broadcast_var = None
+        # Config is passed directly via closure in UDTF factory functions
     
     def _load_config(self) -> Dict[str, Any]:
         """Load config from YAML file"""

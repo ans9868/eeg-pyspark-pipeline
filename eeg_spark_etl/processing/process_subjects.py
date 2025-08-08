@@ -4,43 +4,27 @@ import os
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import StructType
-from pyspark.sql.functions import lit
 
 from eeg_spark_etl.features.feature_transformations import transform_features
-from eeg_spark_etl.processing.process_subject import ProcessSubjectUDTF
+# ProcessSubjectUDTF is now created via factory function make_process_subject_udtf
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 
-# should make into UDTF? 
-def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict[str, str]:
+def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
     Handles processed_subjects stage and transformation stage.
     Main.py already checked for existing transformed data, so this will always proceed to transformation.
     """
-    # Always use global broadcast config
-    try:
-        from eeg_spark_etl.core.global_config import get_global_broadcast_config
-        global_broadcast_config = get_global_broadcast_config()
-        
-        print(f"🔍 Debug: global_broadcast_config = {global_broadcast_config}")
-        print(f"🔍 Debug: type = {type(global_broadcast_config)}")
-        
-        if global_broadcast_config is not None:
-            print("🌐 process_subjects: Using global broadcast ConfigManager")
-            try:
-                config_manager = global_broadcast_config.value
-                print(f"   📋 ConfigManager project: {config_manager.project_name}")
-                config = config_manager.get_raw_config()
-            except Exception as e:
-                print(f"❌ Error accessing global broadcast config: {e}")
-                raise ValueError("Global broadcast config failed - cannot proceed")
-        else:
-            print("❌ Global broadcast config not available")
-            raise ValueError("Global broadcast config not initialized - cannot proceed")
-    except ImportError as e:
-        print(f"❌ Global broadcast config module not found: {e}")
-        raise ValueError("Global broadcast config module not available")
+    # Use passed config_manager directly
+    
+    if config_manager is not None:
+        print("✅ process_subjects: Using passed ConfigManager")
+        print(f"   📋 ConfigManager project: {config_manager.project_name}")
+        config = config_manager.get_raw_config()
+    else:
+        print("❌ No config_manager provided to process_subjects")
+        raise ValueError("ConfigManager is required - cannot proceed")
     
     # Validate configuration first
     print("🔧 Validating configuration...")
@@ -85,6 +69,12 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     subjects_metadata_df: DataFrame = spark.createDataFrame(subject_data, get_subject_schema())
     subjects_metadata_df.rdd.setName("subjects_list")
     
+    # Debug: Show partitioning info
+    print(f"📊 DataFrame partitioning info:")
+    print(f"   Subjects count: {len(subject_data)}")
+    print(f"   DataFrame partitions: {subjects_metadata_df.rdd.getNumPartitions()}")
+    print(f"   Rows per partition: {[len(partition) for partition in subjects_metadata_df.rdd.glom().collect()]}")
+    
     # Get display settings from config
     feature_config = config.get('feature_extraction', {})
     show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
@@ -95,7 +85,7 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     else:
         print(f"   Processing subjects...")
     
-    # Show DataFrame structure for debugging
+    # Show DataFrame structure if configured
     if show_intermediate_results:
         print("   📋 Subjects DataFrame structure:")
         subjects_metadata_df.show(truncate=False)
@@ -147,22 +137,21 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     if not is_reusing_data:
         print("🔄 STEP 1: PROCESSING SUBJECTS - Feature extraction using UDTF...")
         
-        # Convert config to JSON string for UDTF
-        import json
-        config_json = json.dumps(config)
-        # Use UDTF with SQL TABLE pattern (matching the example FilterUDTF approach)
+        # Use UDTF with SQL TABLE pattern (config passed via closure)
         print("   🔄 Using UDTF approach: SQL with TABLE ProcessSubjectUDTF")
         
-        # Register the UDTF with Spark
+        # Create UDTF factory with config (config passed via closure, not DataFrame column)
+        from eeg_spark_etl.processing.process_subject import make_process_subject_udtf
+        ProcessSubjectUDTF = make_process_subject_udtf(config_manager)
         spark.udtf.register("ProcessSubjectUDTF", ProcessSubjectUDTF)
         
-        # Add config column to subjects DataFrame
-        subjects_with_config_df = subjects_metadata_df.withColumn("config", lit(config_json))
-        subjects_with_config_df.createOrReplaceTempView("subjects_metadata")
+        # Create temp view for subjects (no config column needed)
+        subjects_metadata_df.createOrReplaceTempView("subjects_metadata")
         
         # Execute SQL with TABLE pattern
         sql_query = """
         -- Process subjects using UDTF for EEG feature extraction
+        -- Config is passed via closure, not as a DataFrame column
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
         

@@ -12,10 +12,7 @@ from eeg_spark_etl.processing.process_subjects import process_subjects
 from eeg_spark_etl.core.session_builder import get_spark_session
 from eeg_spark_etl.core.config_loader import ConfigManager, load_config
 from eeg_spark_etl.core.data_io import check_mounted_data, check_stage_reuse_robust, save_stage_hash
-from eeg_spark_etl.core.global_config import set_global_broadcast_config
-
-# global global_broadcast_config
-global_broadcast_config = None
+# Removed global_broadcast_config - now using function parameter passing
 
 def create_stage_directories(output_dir: Path) -> None:
     """
@@ -149,16 +146,11 @@ def main() -> None:
         print("Error: Some data paths are not accessible. Please check the configuration.")
         return
         
-    # Get Spark session early to set up broadcast
+    # Get Spark session
     spark: SparkSession = get_spark_session(config)
-    
-    # Create global broadcast variable
-    from eeg_spark_etl.core.global_config import set_global_broadcast_config
-    broadcast_var = spark.sparkContext.broadcast(config_manager)
-    set_global_broadcast_config(broadcast_var)
-    print("\n🌐 Global Config Broadcast initialized!")
-    print("   All functions will access via: from eeg_spark_etl.core.global_config import get_global_broadcast_config")
-    print("   ConfigManager methods available\n")
+     
+    # Pass config to process_subjects via function parameters
+    print("\n🔄 Passing config to process_subjects via function parameters...")
 
     # Create output directory structure
     try:
@@ -194,8 +186,7 @@ def main() -> None:
 
     # Process subjects (this will handle processed_subjects stage internally)
     spark_start_time: float = time.time()
-    # result: Dict[str, str] = process_subjects(spark, config, broadcast_config)
-    result: Dict[str, str] = process_subjects(spark, config)
+    result: Dict[str, str] = process_subjects(spark, config_manager)
 
     print(f"Processing result: {result}")
 
