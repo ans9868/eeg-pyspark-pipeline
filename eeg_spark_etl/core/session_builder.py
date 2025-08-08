@@ -35,7 +35,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.hadoop.security.authorization", "false")
         .config("spark.hadoop.fs.defaultFS", "file:///")
         # Disable problematic Unix authentication
-        .config("spark.hadoop.hadoop.security.user.name", "spark")
+        # .config("spark.hadoop.hadoop.security.user.name", "spark")
         # Additional configurations to prevent authentication issues
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.keytab", "false")
