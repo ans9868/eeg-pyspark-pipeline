@@ -40,8 +40,8 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.keytab", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.principal", "false")
-        # Add LD_PRELOAD configuration for nss_wrapper
-        .config("spark.executorEnv.LD_PRELOAD", "/opt/bitnami/common/lib/libnss_wrapper.so")
+        # Add LD_PRELOAD configuration for nss_wrapper - temporary disabled might conflict with HPC hadoop setup
+        # .config("spark.executorEnv.LD_PRELOAD", "/opt/bitnami/common/lib/libnss_wrapper.so")
         # Additional file system configurations for Docker
         .config("spark.hadoop.fs.file.impl", "org.apache.hadoop.fs.LocalFileSystem")
         .config("spark.hadoop.fs.raw.impl", "org.apache.hadoop.fs.RawLocalFileSystem")
