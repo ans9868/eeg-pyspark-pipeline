@@ -40,9 +40,21 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.keytab", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.principal", "false")
-        # Disable Java-level Unix authentication that's causing the null username error
-        .config("spark.driver.extraJavaOptions", "-Djava.security.auth.login.config= -Dhadoop.security.authentication=simple")
-        .config("spark.executor.extraJavaOptions", "-Djava.security.auth.login.config= -Dhadoop.security.authentication=simple")
+        # Nuclear option: Disable ALL authentication and security managers
+        .config("spark.driver.extraJavaOptions", 
+                "-Djava.security.auth.login.config= "
+                "-Dhadoop.security.authentication=simple "
+                "-Djava.security.manager= "
+                "-DHADOOP_USER_NAME=ans9868 "
+                "-Dhadoop.home.dir=/tmp "
+                "-Dhadoop.security.authentication=simple")
+        .config("spark.executor.extraJavaOptions", 
+                "-Djava.security.auth.login.config= "
+                "-Dhadoop.security.authentication=simple "
+                "-Djava.security.manager= "
+                "-DHADOOP_USER_NAME=ans9868 "
+                "-Dhadoop.home.dir=/tmp "
+                "-Dhadoop.security.authentication=simple")
         # Add LD_PRELOAD configuration for nss_wrapper - temporary disabled might conflict with HPC hadoop setup
         # .config("spark.executorEnv.LD_PRELOAD", "/opt/bitnami/common/lib/libnss_wrapper.so")
         # Additional file system configurations for Docker
