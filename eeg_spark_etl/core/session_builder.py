@@ -18,8 +18,22 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
             raise ValueError(f"❌ Missing required PySpark configuration: '{key}'")
         print(f"  ✅ Found '{key}': {pyspark_config[key]}")
 
-    # Get username from environment (set by entrypoint.sh)
+    # Get username from environment - handle both Docker (spark user) and Singularity (root/spark) scenarios
     username = os.getenv('HADOOP_USER_NAME', 'spark')
+    
+    # Detect current user context for proper UnixPrincipal resolution
+    current_uid = os.getuid()
+    current_user = os.getenv('USER', username)
+    
+    if current_uid == 0:  # Running as root (common in Singularity)
+        print(f"🚀 Running as root (UID=0), using 'root' for Java user.name and '{username}' for Hadoop operations")
+        java_user_name = 'root'
+    elif current_uid == 1001:  # Running as spark user (Docker)
+        print(f"🚀 Running as spark user (UID=1001), using 'spark' for both Java and Hadoop operations")
+        java_user_name = 'spark'
+    else:  # Other user scenarios
+        print(f"🚀 Running as user '{current_user}' (UID={current_uid}), using '{current_user}' for Java user.name")
+        java_user_name = current_user or 'spark'
 
     builder = (
         SparkSession.builder.appName(config.get('project', {}).get('name', 'EEG_Pipeline'))
@@ -53,7 +67,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
                 f"-Dhadoop.home.dir=/tmp "
                 f"-Dhadoop.security.authentication=simple "
                 f"-Dhadoop.security.authorization=false "
-                f"-Duser.name={username}")
+                f"-Duser.name={java_user_name}")
         .config("spark.executor.extraJavaOptions", 
                 f"-Djava.security.auth.login.config= "
                 f"-Dhadoop.security.authentication=simple "
@@ -61,18 +75,49 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
                 f"-Dhadoop.home.dir=/tmp "
                 f"-Dhadoop.security.authentication=simple "
                 f"-Dhadoop.security.authorization=false "
-                f"-Duser.name={username}")
+                f"-Duser.name={java_user_name}")
         # Environment variable propagation for Singularity compatibility
         .config("spark.executorEnv.HADOOP_USER_NAME", username)
-        .config("spark.executorEnv.USER", username)
-        .config("spark.executorEnv.LOGNAME", username)
-        .config("spark.executorEnv.USERNAME", username)
+        .config("spark.executorEnv.USER", java_user_name)  # Use java_user_name for USER
+        .config("spark.executorEnv.LOGNAME", java_user_name)  # Use java_user_name for LOGNAME
+        .config("spark.executorEnv.USERNAME", java_user_name)  # Use java_user_name for USERNAME
         .config("spark.executorEnv.HADOOP_CONF_DIR", "/tmp")
         .config("spark.executorEnv.HADOOP_HOME", "/tmp")
+        # Configure for mock authentication instead of disabling everything
+        # Set up simple authentication that will work with our mock user setup
+        .config("spark.authenticate", "false")  # Keep this disabled for simplicity
+        .config("spark.network.crypto.enabled", "false")  # Keep this disabled
+        # Enable minimal security for user context but disable complex features
+        .config("spark.security.credentials.hadoopfs.enabled", "false")  # Still disable to avoid external calls
+        .config("spark.security.credentials.hbase.enabled", "false") 
+        .config("spark.security.credentials.hive.enabled", "false")
+        .config("spark.security.credentials.yarn.enabled", "false")
+        .config("spark.security.credentials.kubernetes.enabled", "false")
+        # Keep ACLs disabled for simplicity
+        .config("spark.acls.enable", "false")
+        .config("spark.ui.acls.enable", "false")
+        # Keep encryption disabled
+        .config("spark.ssl.enabled", "false")
+        .config("spark.ssl.ui.enabled", "false")
+        .config("spark.ssl.rpc.enabled", "false")
         # Force Hadoop to use simple authentication for file operations
         .config("spark.hadoop.mapreduce.jobtracker.address", "local")
         .config("spark.hadoop.fs.file.impl", "org.apache.hadoop.fs.LocalFileSystem")
         .config("spark.hadoop.fs.file.impl.disable.cache", "true")
+        # Configure Hadoop for mock authentication with proper user context
+        .config("spark.hadoop.hadoop.security.authentication", "simple")  # Use simple, not kerberos
+        .config("spark.hadoop.hadoop.security.authorization", "false")
+        .config("spark.hadoop.hadoop.rpc.protection", "authentication")
+        # Set up user context for Hadoop operations
+        .config("spark.hadoop.HADOOP_USER_NAME", "spark")  # Use our mock user
+        .config("spark.hadoop.hadoop.security.token.service.use_ip", "false")
+        # Disable delegation token management to avoid external calls
+        .config("spark.hadoop.mapreduce.security.token.delegation.use_ip", "false")
+        # Force use of local filesystem
+        .config("spark.hadoop.fs.defaultFS", "file:///")
+        .config("spark.sql.warehouse.dir", "file:///tmp/spark-warehouse")
+        # Configure user.name consistently
+        .config("spark.hadoop.user.name", "spark")
         # Add LD_PRELOAD configuration for nss_wrapper - temporary disabled might conflict with HPC hadoop setup
         # .config("spark.executorEnv.LD_PRELOAD", "/opt/bitnami/common/lib/libnss_wrapper.so")
         # Additional file system configurations for Docker
@@ -102,5 +147,6 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     print(f"   Spark Version: {spark.version}")
     print(f"   Available Cores: {spark.sparkContext.defaultParallelism}")
     print(f"   Master: {spark.sparkContext.master}")
+    print(f"   User Context: Hadoop='{username}', Java='{java_user_name}', Current UID={current_uid}")
     
     return spark

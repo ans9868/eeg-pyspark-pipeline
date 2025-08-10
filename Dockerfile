@@ -1,5 +1,5 @@
 # Dockerfile for EEG PySpark pipeline
-FROM bitnami/spark:3.5.6
+FROM bitnami/spark:4.0.0
 
 WORKDIR /app
 
@@ -26,9 +26,22 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     chmod -R 777 /tmp/.cache/matplotlib && \
     chmod +x /entrypoint.sh
 
-# Create nss_passwd file for nss_wrapper (required for LD_PRELOAD in session_builder.py)
+# Create spark user and group properly in the system
+RUN groupadd -g 1001 spark && \
+    useradd -u 1001 -g spark -m -s /bin/bash -d /opt/bitnami/spark spark && \
+    chown -R spark:spark /opt/bitnami/spark && \
+    chown -R spark:spark /tmp/spark-warehouse && \
+    chown -R spark:spark /tmp/.ivy2 && \
+    chown -R spark:spark /tmp/numba_cache && \
+    chown -R spark:spark /tmp/.cache/matplotlib
+
+# Create nss_wrapper files for both Docker (user spark) and Singularity (user 0/root scenarios)
 RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
-    chmod 644 /opt/bitnami/spark/tmp/nss_passwd
+    echo "root:x:0:0:Root User:/root:/bin/bash" >> /opt/bitnami/spark/tmp/nss_passwd && \
+    echo "spark:x:1001:" > /opt/bitnami/spark/tmp/nss_group && \
+    echo "root:x:0:" >> /opt/bitnami/spark/tmp/nss_group && \
+    chmod 644 /opt/bitnami/spark/tmp/nss_passwd && \
+    chmod 644 /opt/bitnami/spark/tmp/nss_group
 
 # Set environment variables for Numba/MNE compatibility in Docker
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
@@ -38,11 +51,13 @@ ENV MPLCONFIGDIR=/tmp/.cache/matplotlib
 
 # Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker)
 ENV LD_PRELOAD=/opt/bitnami/common/lib/libnss_wrapper.so
+ENV NSS_WRAPPER_PASSWD=/opt/bitnami/spark/tmp/nss_passwd
+ENV NSS_WRAPPER_GROUP=/opt/bitnami/spark/tmp/nss_group
 
 # should copy the conf file here i think
 
 # Use non-root Spark user
-USER 1001
+USER spark
 
 # Set custom entrypoint
 ENTRYPOINT ["/entrypoint.sh"]
