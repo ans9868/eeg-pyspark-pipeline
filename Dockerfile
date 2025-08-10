@@ -12,7 +12,7 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 RUN groupadd -g 1001 spark && \
     useradd -u 1001 -g spark -m -s /bin/bash -d /opt/bitnami/spark spark
 
-# Make sure required Spark directories are writable and fix permissions
+# Make sure required Spark and mne directories are writable and fix permissions
 RUN mkdir -p /opt/bitnami/spark/tmp && \
     mkdir -p /tmp/spark-warehouse && \
     mkdir -p /tmp/.ivy2 && \
