@@ -44,6 +44,8 @@ def check_config(subject_id: str, config_manager: Any, file_path: str) -> Dict[s
         reject_by_annotation_str = preprocessing_config.get('reject_by_annotation', 'Yes')
         reject_by_annotation = reject_by_annotation_str == 'Yes'
         
+        if preprocessing_config.get('sliding_window', 0.5) > 0.95:
+            raise ValueError("Sliding window must be less than 0.95")
         # Feature extraction settings
         feature_config = config.get('feature_extraction', {})
         method = feature_config.get('method', 'Welch (default)')
@@ -140,6 +142,7 @@ def make_process_subject_udtf(config_manager):
                         if 'boundary' in desc:
                             raw.annotations.description[i] = 'BAD_boundary'
                 
+
                 # Create epochs with sliding window
                 step_size = config_params['window_size'] - (config_params['sliding_window'] * config_params['window_size'])
                 start_times = np.arange(0, raw.times[-1] - config_params['window_size'], step_size)
