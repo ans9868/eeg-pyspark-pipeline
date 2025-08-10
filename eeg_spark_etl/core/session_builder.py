@@ -45,10 +45,10 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.keytab", "false")
         .config("spark.hadoop.hadoop.security.authentication.use.kerberos.principal", "false")
         # Nuclear option: Disable ALL authentication and security managers
+        # Note: Removed -Djava.security.manager= as it enables security manager
         .config("spark.driver.extraJavaOptions", 
                 f"-Djava.security.auth.login.config= "
                 f"-Dhadoop.security.authentication=simple "
-                f"-Djava.security.manager= "
                 f"-DHADOOP_USER_NAME={username} "
                 f"-Dhadoop.home.dir=/tmp "
                 f"-Dhadoop.security.authentication=simple "
@@ -57,12 +57,18 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.executor.extraJavaOptions", 
                 f"-Djava.security.auth.login.config= "
                 f"-Dhadoop.security.authentication=simple "
-                f"-Djava.security.manager= "
                 f"-DHADOOP_USER_NAME={username} "
                 f"-Dhadoop.home.dir=/tmp "
                 f"-Dhadoop.security.authentication=simple "
                 f"-Dhadoop.security.authorization=false "
                 f"-Duser.name={username}")
+        # Environment variable propagation for Singularity compatibility
+        .config("spark.executorEnv.HADOOP_USER_NAME", username)
+        .config("spark.executorEnv.USER", username)
+        .config("spark.executorEnv.LOGNAME", username)
+        .config("spark.executorEnv.USERNAME", username)
+        .config("spark.executorEnv.HADOOP_CONF_DIR", "/tmp")
+        .config("spark.executorEnv.HADOOP_HOME", "/tmp")
         # Force Hadoop to use simple authentication for file operations
         .config("spark.hadoop.mapreduce.jobtracker.address", "local")
         .config("spark.hadoop.fs.file.impl", "org.apache.hadoop.fs.LocalFileSystem")
