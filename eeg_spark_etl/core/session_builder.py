@@ -44,6 +44,8 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.sql.shuffle.partitions", pyspark_config['shuffle_partitions'])
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
+        # Enable legacy support for adding directories with addPyFile (required for Spark 4.0)
+        .config("spark.sql.legacy.addSingleFileInAddFile", "false")
         # Fix Hadoop Security and file permissions issues
         .config("spark.hadoop.fs.permissions.umask-mode", "022")
         .config("spark.sql.warehouse.dir", "/tmp/spark-warehouse")
@@ -83,6 +85,11 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.executorEnv.USERNAME", java_user_name)  # Use java_user_name for USERNAME
         .config("spark.executorEnv.HADOOP_CONF_DIR", "/tmp")
         .config("spark.executorEnv.HADOOP_HOME", "/tmp")
+        # Ensure Python can find our modules in executor processes
+        .config("spark.executorEnv.PYTHONPATH", "/app:/app/eeg_spark_etl")
+        # Set PYSPARK_PYTHON to ensure consistent Python executable
+        .config("spark.executorEnv.PYSPARK_PYTHON", "python3")
+        .config("spark.executorEnv.PYSPARK_DRIVER_PYTHON", "python3")
         # Configure for mock authentication instead of disabling everything
         # Set up simple authentication that will work with our mock user setup
         .config("spark.authenticate", "false")  # Keep this disabled for simplicity
@@ -131,17 +138,17 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     
     spark = builder.getOrCreate()
     
-    # Conditionally add the package directory to Python path for worker nodes
-    # Only needed for distributed execution, not local mode
-    # if spark.sparkContext.master.startswith("local"):
-    master = spark.sparkContext.master
-    if master and master.startswith("local"):
-        print("🚀 Local mode detected - skipping file distribution")
-        print("   Package files available through container filesystem")
-    else:
-        print("🌐 Distributed mode detected - configuring file distribution")
+    # Add the package directory to Python path for all executor processes
+    # Even in local mode with multiple cores, Spark spawns executor processes that need the modules
+    print("🚀 Adding Python package to Spark context for executor access")
+    try:
         spark.sparkContext.addPyFile("/app/eeg_spark_etl")
-        print("   Package files distributed to worker nodes")
+        print("   ✅ Package directory distributed to executor processes")
+    except Exception as e:
+        print(f"   ⚠️ Failed to add package directory: {e}")
+        print("   🚀 Falling back to PYTHONPATH-only approach")
+    
+    print("   ✅ PYTHONPATH configured for executors")
     
     print("✅ PySpark session created successfully!")
     print(f"   Spark Version: {spark.version}")

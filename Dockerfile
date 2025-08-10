@@ -3,15 +3,14 @@ FROM bitnami/spark:4.0.0
 
 WORKDIR /app
 
-# Install Python dependencies
+# Install Python dependencies first (changes less frequently)
 USER root
 COPY ./requirements/docker.txt requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 
-# Copy your pipeline code and entrypoint
-COPY ./eeg_spark_etl/ ./eeg_spark_etl/
-COPY ./main.py /app/main.py
-COPY entrypoint.sh /entrypoint.sh
+# Create spark user and group properly in the system (do this early for caching)
+RUN groupadd -g 1001 spark && \
+    useradd -u 1001 -g spark -m -s /bin/bash -d /opt/bitnami/spark spark
 
 # Make sure required Spark directories are writable and fix permissions
 RUN mkdir -p /opt/bitnami/spark/tmp && \
@@ -19,21 +18,16 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     mkdir -p /tmp/.ivy2 && \
     mkdir -p /tmp/numba_cache && \
     mkdir -p /tmp/.cache/matplotlib && \
-    chmod -R 777 /opt/bitnami/spark/tmp && \
-    chmod -R 777 /tmp/spark-warehouse && \
-    chmod -R 777 /tmp/.ivy2 && \
-    chmod -R 777 /tmp/numba_cache && \
-    chmod -R 777 /tmp/.cache/matplotlib && \
-    chmod +x /entrypoint.sh
-
-# Create spark user and group properly in the system
-RUN groupadd -g 1001 spark && \
-    useradd -u 1001 -g spark -m -s /bin/bash -d /opt/bitnami/spark spark && \
     chown -R spark:spark /opt/bitnami/spark && \
     chown -R spark:spark /tmp/spark-warehouse && \
     chown -R spark:spark /tmp/.ivy2 && \
     chown -R spark:spark /tmp/numba_cache && \
-    chown -R spark:spark /tmp/.cache/matplotlib
+    chown -R spark:spark /tmp/.cache/matplotlib && \
+    chmod -R 755 /opt/bitnami/spark/tmp && \
+    chmod -R 755 /tmp/spark-warehouse && \
+    chmod -R 755 /tmp/.ivy2 && \
+    chmod -R 755 /tmp/numba_cache && \
+    chmod -R 755 /tmp/.cache/matplotlib
 
 # Create nss_wrapper files for both Docker (user spark) and Singularity (user 0/root scenarios)
 RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
@@ -42,6 +36,12 @@ RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitn
     echo "root:x:0:" >> /opt/bitnami/spark/tmp/nss_group && \
     chmod 644 /opt/bitnami/spark/tmp/nss_passwd && \
     chmod 644 /opt/bitnami/spark/tmp/nss_group
+
+# Copy your pipeline code and entrypoint (do this last, changes most frequently)
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+COPY ./eeg_spark_etl/ ./eeg_spark_etl/
+COPY ./main.py /app/main.py
 
 # Set environment variables for Numba/MNE compatibility in Docker
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
