@@ -34,8 +34,8 @@ RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitn
     echo "root:x:0:0:Root User:/root:/bin/bash" >> /opt/bitnami/spark/tmp/nss_passwd && \
     echo "spark:x:1001:" > /opt/bitnami/spark/tmp/nss_group && \
     echo "root:x:0:" >> /opt/bitnami/spark/tmp/nss_group && \
-    chmod 644 /opt/bitnami/spark/tmp/nss_passwd && \
-    chmod 644 /opt/bitnami/spark/tmp/nss_group
+    chmod 666 /opt/bitnami/spark/tmp/nss_passwd && \
+    chmod 666 /opt/bitnami/spark/tmp/nss_group
 
 # Copy your pipeline code and entrypoint (do this last, changes most frequently)
 COPY entrypoint.sh /entrypoint.sh
@@ -56,7 +56,7 @@ ENV NSS_WRAPPER_GROUP=/opt/bitnami/spark/tmp/nss_group
 
 # should copy the conf file here i think
 
-# Use non-root Spark user
+# Use non-root Spark user - may not work with HPC systems and so we're using the entrypoint.sh to set the user correctly
 USER spark
 
 # Set custom entrypoint
