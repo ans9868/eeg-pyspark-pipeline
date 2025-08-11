@@ -22,20 +22,27 @@ CURRENT_USER=$(whoami 2>/dev/null || echo "unknown")
 CURRENT_UID=$(id -u 2>/dev/null || echo "unknown")
 
 echo "[ENTRYPOINT] Set HADOOP_USER_NAME=$HADOOP_USER_NAME"
-echo "[ENTRYPOINT] Current user: $CURRENT_USER (UID: $CURRENT_UID)"
+echo "[ENTRYPOINT] Current user context: $CURRENT_USER (UID: $CURRENT_UID)"
 
 # Set USER environment variable based on actual user for UnixPrincipal compatibility
-if [ "$CURRENT_UID" = "0" ]; then
-    export USER="root"
-    echo "[ENTRYPOINT] Running as root, set USER=root for UnixPrincipal"
-elif [ "$CURRENT_UID" = "1001" ]; then
-    export USER="spark"
-    echo "[ENTRYPOINT] Running as spark user, set USER=spark"
+# First check if USER is already set and valid (important for HPC systems)
+if [ -n "$USER" ] && [ "$USER" != "unknown" ]; then
+    echo "[ENTRYPOINT] USER already set to '$USER', keeping existing value"
 else
-    export USER="$CURRENT_USER"
-    echo "[ENTRYPOINT] Running as $CURRENT_USER, set USER=$USER"
+    echo "[ENTRYPOINT] USER not set or invalid, detecting from UID"
+    if [ "$CURRENT_UID" = "0" ]; then
+        export USER="root"
+        echo "[ENTRYPOINT] Running as root, set USER=root for UnixPrincipal"
+    elif [ "$CURRENT_UID" = "1001" ]; then
+        export USER="spark"
+        echo "[ENTRYPOINT] Running as spark user, set USER=spark"
+    else
+        export USER="$CURRENT_USER"
+        echo "[ENTRYPOINT] Running as $CURRENT_USER, set USER=$USER"
+    fi
 fi
 
+echo "[ENTRYPOINT] Post user detection: $USER (UID: $CURRENT_UID)"
 # Set additional environment variables for consistency
 export LOGNAME="$USER"
 export USERNAME="$USER"

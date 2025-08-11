@@ -23,17 +23,24 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     
     # Detect current user context for proper UnixPrincipal resolution
     current_uid = os.getuid()
-    current_user = os.getenv('USER', username)
+    current_user = os.getenv('USER')
     
-    if current_uid == 0:  # Running as root (common in Singularity)
-        print(f"🚀 Running as root (UID=0), using 'root' for Java user.name and '{username}' for Hadoop operations")
-        java_user_name = 'root'
-    elif current_uid == 1001:  # Running as spark user (Docker)
-        print(f"🚀 Running as spark user (UID=1001), using 'spark' for both Java and Hadoop operations")
-        java_user_name = 'spark'
-    else:  # Other user scenarios
-        print(f"🚀 Running as user '{current_user}' (UID={current_uid}), using '{current_user}' for Java user.name")
-        java_user_name = current_user or 'spark'
+    # First check if USER is already set and valid (important for HPC systems)
+    if current_user and current_user != 'unknown':
+        print(f"🚀 USER already set to '{current_user}', using for Java user.name and '{username}' for Hadoop operations")
+        java_user_name = current_user
+    else:
+        print(f"🚀 USER not set or invalid, detecting from UID={current_uid}")
+        if current_uid == 0:  # Running as root (common in Singularity)
+            print(f"🚀 Running as root (UID=0), using 'root' for Java user.name and '{username}' for Hadoop operations")
+            java_user_name = 'root'
+        elif current_uid == 1001:  # Running as spark user (Docker)
+            print(f"🚀 Running as spark user (UID=1001), using 'spark' for both Java and Hadoop operations")
+            java_user_name = 'spark'
+        else:  # Other user scenarios - fallback to detected user
+            fallback_user = os.getenv('LOGNAME') or os.getenv('USERNAME') or username
+            print(f"🚀 Running as UID={current_uid}, using '{fallback_user}' for Java user.name")
+            java_user_name = fallback_user
 
     builder = (
         SparkSession.builder.appName(config.get('project', {}).get('name', 'EEG_Pipeline'))
@@ -44,8 +51,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.sql.shuffle.partitions", pyspark_config['shuffle_partitions'])
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
-        # Enable legacy support for adding directories with addPyFile (required for Spark 4.0)
-        .config("spark.sql.legacy.addSingleFileInAddFile", "false")
+
         # Fix Hadoop Security and file permissions issues
         .config("spark.hadoop.fs.permissions.umask-mode", "022")
         .config("spark.sql.warehouse.dir", "/tmp/spark-warehouse")
@@ -140,13 +146,17 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     
     # Add the package directory to Python path for all executor processes
     # Even in local mode with multiple cores, Spark spawns executor processes that need the modules
-    print("🚀 Adding Python package to Spark context for executor access")
-    try:
-        spark.sparkContext.addPyFile("/app/eeg_spark_etl")
-        print("   ✅ Package directory distributed to executor processes")
-    except Exception as e:
-        print(f"   ⚠️ Failed to add package directory: {e}")
-        print("   🚀 Falling back to PYTHONPATH-only approach")
+
+    # This is not working, so we're using PYTHONPATH instead
+    # print("🚀 Adding Python package to Spark context for executor access")
+    # try:
+    #         # Enable legacy support for adding directories with addPyFile (required for Spark 4.0)
+    #     .config("spark.sql.legacy.addSingleFileInAddFile", "false")
+    #     spark.sparkContext.addPyFile("/app/eeg_spark_etl")
+    #     print("   ✅ Package directory distributed to executor processes")
+    # except Exception as e:
+    #     print(f"   ⚠️ Failed to add package directory: {e}")
+    #     print("   🚀 Falling back to PYTHONPATH-only approach")
     
     print("   ✅ PYTHONPATH configured for executors")
     
@@ -154,6 +164,6 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     print(f"   Spark Version: {spark.version}")
     print(f"   Available Cores: {spark.sparkContext.defaultParallelism}")
     print(f"   Master: {spark.sparkContext.master}")
-    print(f"   User Context: Hadoop='{username}', Java='{java_user_name}', Current UID={current_uid}")
+    print(f"   User Context: Hadoop='{username}', Java='{java_user_name}', Current UID={current_uid}, USER='{current_user}'")
     
     return spark
