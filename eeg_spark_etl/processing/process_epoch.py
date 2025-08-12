@@ -1,11 +1,10 @@
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Dict, Iterator, Optional, List
 
 from pyspark.sql.types import Row
 from eeg_spark_etl.utils.feature_extraction_helper import FEATURE_FUNCTIONS
 import numpy as np
 
 # TODO : joblib for parallel processing the forloops for features extraction 
-# TODO : make it such that the rows are setup differently if ML or data analysis
 
 def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None) -> Iterator[Row]:
     """
@@ -52,6 +51,9 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     # Get selected features from config
     selected_features = feature_config.get('features', {})
     
+    # Get output format from config
+    output_format = feature_config.get('output_format', 'analysis')
+    
     # Validate method
     if method.lower() not in ['welch', 'multitaper']:
         raise ValueError(f"❌ Invalid method: {method}. Valid methods are 'welch', 'multitaper'.")
@@ -68,6 +70,17 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     # Normalize PSD if configured
     if preprocessing_config.get('normalize_psd', False):
         epoch_psd_data = epoch_psd_data / np.sum(epoch_psd_data, axis=-1, keepdims=True)
+    
+    # Process based on output format
+    if output_format == "ml":
+        yield from process_epoch_ml(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features)
+    else:  # analysis format
+        yield from process_epoch_analysis(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features)
+
+def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epoch_psd_data: np.ndarray, 
+                          freqs: np.ndarray, freq_bands: Dict[str, List[float]], channel_names: List[str], 
+                          selected_features: Dict[str, List[str]]) -> Iterator[Row]:
+    """Process epoch in analysis format (long table)"""
     
     # Process per channel per band features (if selected)
     if selected_features.get('per_channel_per_band', []):
@@ -130,4 +143,62 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
                     table_type="per_channel_across_bands"
                 )
                 yield channel_feature_row
+
+def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epoch_psd_data: np.ndarray, 
+                    freqs: np.ndarray, freq_bands: Dict[str, List[float]], channel_names: List[str], 
+                    selected_features: Dict[str, List[str]]) -> Iterator[Row]:
+    """Process epoch in ML format (wide table - one row per epoch)"""
+    
+    # Initialize feature dictionary
+    features: Dict[str, Any] = {
+        "SubjectID": subject_id,
+        "EpochID": str(epoch_id)
+    }
+    
+    # Process per channel per band features
+    per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
+    for channel_idx, channel_name in enumerate(channel_names):
+        for band_name, (band_low, band_high) in freq_bands.items():
+            # Create band mask
+            band_mask = (freqs >= band_low) & (freqs < band_high)
+            psd_band = epoch_psd_data[channel_idx, band_mask]
+            
+            # Process each selected feature
+            for feature_name in per_channel_per_band_features:
+                if feature_name == 'none':
+                    continue
+                
+                # Calculate feature value
+                if feature_name == 'band_power':
+                    feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
+                elif feature_name == 'spectral_entropy':
+                    feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
+                else:
+                    raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy for per_channel_per_band")
+                
+                # Add to features dictionary
+                column_name = f"{channel_name}_{band_name}_{feature_name}"
+                features[column_name] = float(feature_value)
+    
+    # Process per channel across all bands features
+    per_channel_across_bands_features = selected_features.get('per_channel_across_bands', [])
+    for channel_idx, channel_name in enumerate(channel_names):
+        # Get channel time data
+        channel_data = epoch_data[channel_idx, :]
+        
+        # Process each selected feature
+        for feature_name in per_channel_across_bands_features:
+            if feature_name == 'none':
+                continue
+            
+            # Calculate feature value (all features are time-domain for this aggregation)
+            feature_value = FEATURE_FUNCTIONS[feature_name](channel_data)
+            
+            # Add to features dictionary
+            column_name = f"{channel_name}_all_bands_{feature_name}"
+            features[column_name] = float(feature_value)
+    
+    # Create Row for this epoch
+    feature_row: Row = Row(**features)
+    yield feature_row
 

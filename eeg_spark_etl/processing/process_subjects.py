@@ -105,14 +105,25 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     is_reusing_data: bool = False
     
     # Check if we can reuse existing processed subjects data
-    can_reuse, reason = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
+    can_reuse_data, reason_for_reuse_data = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
     
-    # Initialize processed_subjects_df
-    processed_subjects_df: DataFrame = spark.createDataFrame([], get_feature_schema())
+    # Get output format to determine schema
+    output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
+    
+    # Initialize processed_subjects_df with appropriate schema
+    if output_format == "ml":
+        # For ML format, we need to generate schema dynamically from first subject
+        # This will be handled in the UDTF wrapper
+        initial_schema = get_feature_schema("analysis")
+    else:
+        # For analysis format, use the standard schema
+        initial_schema = get_feature_schema("analysis")
+    
+    processed_subjects_df: DataFrame = spark.createDataFrame([], initial_schema)
     processed_subjects_df.rdd.setName("processed_subjects_df")
     
-    if can_reuse:
-        print(f"✅ {reason}")
+    if can_reuse_data:
+        print(f"✅ {reason_for_reuse_data}")
         try:
             processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects")
             if show_intermediate_counts:
@@ -128,7 +139,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             print(f"❌ Error loading existing data: {e}")
             print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
     else:
-        print(f"⚠️  {reason}")
+        print(f"⚠️  {reason_for_reuse_data}")
         print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
 
     # ========================================
@@ -142,7 +153,38 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         
         # Create UDTF factory with config (config passed via closure, not DataFrame column)
         from eeg_spark_etl.processing.process_subject import make_process_subject_udtf
-        ProcessSubjectUDTF = make_process_subject_udtf(config_manager)
+        
+        # Generate appropriate schema
+        if output_format == "ml":
+            # For ML format, we need to generate schema dynamically from first subject
+            print("🔄 Generating ML schema from first subject...")
+            sample_subject = subjects_metadata_df.first()
+            if sample_subject is None:
+                raise ValueError("No subjects found in metadata")
+            
+            # Load sample epoch to generate ML schema
+            import mne
+            import numpy as np
+            
+            raw_eeglab = mne.io.read_raw_eeglab(sample_subject["Path"], preload=False, verbose=False)
+            channel_names = raw_eeglab.info['ch_names']
+            
+            schema = get_feature_schema("ml", channel_names, config)
+            print(f"✅ Generated ML schema with {len(schema.fields)} fields")
+        else:
+            # For analysis format, use the standard schema
+            schema = get_feature_schema("analysis")
+            print(f"✅ Using analysis schema with {len(schema.fields)} fields")
+        
+        # Create UDTF with the appropriate schema and expected electrodes
+        if output_format == "ml":
+            ProcessSubjectUDTF = make_process_subject_udtf(config_manager, schema, channel_names)
+        else:
+            ProcessSubjectUDTF = make_process_subject_udtf(config_manager, schema)
+        
+        # Update the initial schema for the DataFrame
+        initial_schema = schema
+        
         spark.udtf.register("ProcessSubjectUDTF", ProcessSubjectUDTF)
         
         # Create temp view for subjects (no config column needed)
@@ -151,7 +193,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         # Execute SQL with TABLE pattern
         sql_query = """
         -- Process subjects using UDTF for EEG feature extraction
-        -- Config is passed via closure, not as a DataFrame column
+        -- Config is passed via wrapper function to UDTF, not as a DataFrame column
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
         

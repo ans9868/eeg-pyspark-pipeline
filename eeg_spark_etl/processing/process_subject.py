@@ -1,10 +1,11 @@
-from typing import Any, Dict, List, Iterator
+from typing import Any, Dict, List, Iterator, Optional
 from pathlib import Path
 import numpy as np
 from pyspark.sql import SparkSession, DataFrame
-from pyspark.sql.types import Row
+from pyspark.sql.types import Row, StructType
 from pyspark.sql.functions import udtf
 from eeg_spark_etl.core.schema_definition import get_feature_schema
+
 
 from eeg_spark_etl.processing.process_epoch import process_epoch
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
@@ -85,19 +86,22 @@ def check_config(subject_id: str, config_manager: Any, file_path: str) -> Dict[s
 # Old test code removed - use make_process_subject_udtf() factory function approach
 
 # Factory function that returns a UDTF class with config
-def make_process_subject_udtf(config_manager):
+def make_process_subject_udtf(config_manager, schema: StructType, expected_electrodes: Optional[List[str]] = None):
     """
-    Factory function that creates a ProcessSubjectUDTF class with the given config_manager.
-    This allows us to pass config via closure pattern.
+    Factory function that creates a ProcessSubjectUDTF class with the given config_manager and schema.
+    This allows us to pass config via closure pattern and schema as parameter.
     """
-    @udtf(returnType=get_feature_schema())
+    @udtf(returnType=schema)
     class ProcessSubjectUDTF:
         def __init__(self):
             import threading
             self.config_manager = config_manager  # ✔️ accessed via closure
+            self.expected_electrodes = expected_electrodes  # Pass expected electrodes
             thread_id = threading.get_ident()
             print(f"✅ ProcessSubjectUDTF: Using config from closure [Thread: {thread_id}]")
             print(f"   📋 ConfigManager project: {self.config_manager.project_name}")
+            if expected_electrodes:
+                print(f"   🧠 Expected electrodes: {len(expected_electrodes)} channels")
         
         def eval(self, row: Row) -> Iterator[Row]:
             """
@@ -132,6 +136,14 @@ def make_process_subject_udtf(config_manager):
                 
                 # Load raw EEG data
                 raw = mne.io.read_raw_eeglab(file_path, preload=True)
+                
+                # Validate electrode consistency for ML format
+                output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
+                if output_format == "ml" and self.expected_electrodes is not None:
+                    current_electrodes = raw.info['ch_names']
+                    if current_electrodes != self.expected_electrodes:
+                        raise ValueError(f"❌ Electrode mismatch for subject {subject_id}. Expected: {self.expected_electrodes}, Got: {current_electrodes}")
+                    print(f"   ✅ Electrode validation passed for {subject_id}")
                 
                 # Get sampling frequency
                 sfreq = raw.info['sfreq']
