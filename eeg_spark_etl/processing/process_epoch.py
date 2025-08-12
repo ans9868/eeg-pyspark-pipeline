@@ -1,8 +1,13 @@
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, Optional
 
 from pyspark.sql.types import Row
+from eeg_spark_etl.utils.feature_extraction_helper import FEATURE_FUNCTIONS
+import numpy as np
 
-def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Dict[str, Any] = None) -> Iterator[Row]:
+# TODO : joblib for parallel processing the forloops for features extraction 
+# TODO : make it such that the rows are setup differently if ML or data analysis
+
+def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None) -> Iterator[Row]:
     """
     Processes a single epoch and yields feature data matching the schema.
     
@@ -43,48 +48,86 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Dict[str, 
     # Get feature extraction method from config
     feature_config = config.get('feature_extraction', {})
     method = feature_config.get('method', 'welch')
-
-    
     
     # Get selected features from config
-    selected_features = feature_config.get('features', [])
-
-    # Get display settings from config
-    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
-    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
-
-    # need ensure that the method is valid, and that the fmin and fmax are within the range of the epoch
+    selected_features = feature_config.get('features', {})
+    
+    # Validate method
     if method.lower() not in ['welch', 'multitaper']:
         raise ValueError(f"❌ Invalid method: {method}. Valid methods are 'welch', 'multitaper'.")
-
+    
+    # Get epoch data as numpy arrays
+    epoch_data = epoch.get_data()  # Shape: (1, channels, time_points) for single epoch
+    epoch_data = epoch_data[0]  # Remove epoch dimension: (channels, time_points)
+    
     # Compute PSD for the epoch
     epoch_psd = epoch.compute_psd(fmin=fmin, fmax=fmax, verbose=False, method=method.lower(), n_jobs=-1)
-
-    # Process each channel and frequency band
-    for channel_name in channel_names:
-        for band_name, (band_low, band_high) in freq_bands.items():
-            # Extract power in the specific frequency band for this channel
-            channel_psd = epoch_psd.get_data(picks=channel_name, fmin=band_low, fmax=band_high)
+    epoch_psd_data = epoch_psd.get_data()[0]  # Shape: (channels, frequencies)
+    freqs = epoch_psd.freqs
+    
+    # Normalize PSD if configured
+    if preprocessing_config.get('normalize_psd', False):
+        epoch_psd_data = epoch_psd_data / np.sum(epoch_psd_data, axis=-1, keepdims=True)
+    
+    # Process per channel per band features (if selected)
+    if selected_features.get('per_channel_per_band', []):
+        for channel_idx, channel_name in enumerate(channel_names):
+            for band_name, (band_low, band_high) in freq_bands.items():
+                # Create band mask
+                band_mask = (freqs >= band_low) & (freqs < band_high)
+                psd_band = epoch_psd_data[channel_idx, band_mask]
+                
+                # Get channel time data
+                channel_data = epoch_data[channel_idx, :]
+                
+                # Process each selected feature
+                for feature_name in selected_features['per_channel_per_band']:
+                    if feature_name == 'none':
+                        continue
+                    
+                    # Calculate feature value
+                    if feature_name == 'band_power':
+                        feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
+                    elif feature_name == 'spectral_entropy':
+                        feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
+                    else:
+                        raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy for per_channel_per_band")
+                    
+                    # Create Row for this feature
+                    band_feature_row: Row = Row(
+                        SubjectID=subject_id,
+                        EpochID=str(epoch_id),
+                        Electrode=channel_name,
+                        WaveBand=band_name,
+                        FeatureName=feature_name,
+                        FeatureValue=float(feature_value),
+                        table_type="per_channel_per_band"
+                    )
+                    yield band_feature_row
+    
+    # Process per channel across all bands features (if selected)
+    if selected_features.get('per_channel_across_bands', []):
+        for channel_idx, channel_name in enumerate(channel_names):
+            # Get channel time data
+            channel_data = epoch_data[channel_idx, :]
             
-            # Calculate band power (mean across frequencies)
-            band_power = channel_psd.mean(axis=-1)[0][0]
-            
-            # Normalize PSD if configured
-            if preprocessing_config.get('normalize_psd', False):
-                # Normalize by total power across all frequencies
-                total_power = epoch_psd.get_data(picks=channel_name).sum(axis=-1)
-                if total_power > 0:
-                    band_power = band_power / total_power
-            
-            # Create Row for band power feature
-            feature_row: Row = Row(
-                SubjectID=subject_id,
-                EpochID=str(epoch_id),
-                Electrode=channel_name,
-                WaveBand=band_name,
-                FeatureName="band_power",
-                FeatureValue=float(band_power),
-                table_type="epoch"
-            )
-            yield feature_row
+            # Process each selected feature
+            for feature_name in selected_features['per_channel_across_bands']:
+                if feature_name == 'none':
+                    continue
+                
+                # Calculate feature value (all features are time-domain for this aggregation)
+                feature_value = FEATURE_FUNCTIONS[feature_name](channel_data)
+                
+                # Create Row for this feature
+                channel_feature_row: Row = Row(
+                    SubjectID=subject_id,
+                    EpochID=str(epoch_id),
+                    Electrode=channel_name,
+                    WaveBand="all_bands", # this is a placeholder, not used for this feature
+                    FeatureName=feature_name,
+                    FeatureValue=float(feature_value),
+                    table_type="per_channel_across_bands"
+                )
+                yield channel_feature_row
 
