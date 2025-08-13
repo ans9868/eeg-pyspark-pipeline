@@ -4,7 +4,7 @@ from pyspark.sql.types import Row
 from eeg_spark_etl.utils.feature_extraction_helper import FEATURE_FUNCTIONS
 import numpy as np
 
-# TODO : joblib for parallel processing the forloops for features extraction 
+# TODO : less forloops and more numpy vectorization for parallilization and possibly joblib for parallel processing the forloops for features extraction 
 
 def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None) -> Iterator[Row]:
     """
@@ -155,7 +155,7 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
         "EpochID": str(epoch_id)
     }
     
-    # Process per channel per band features
+    # Process per channel per band features (if selected)
     per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
     for channel_idx, channel_name in enumerate(channel_names):
         for band_name, (band_low, band_high) in freq_bands.items():
@@ -180,7 +180,7 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
                 column_name = f"{channel_name}_{band_name}_{feature_name}"
                 features[column_name] = float(feature_value)
     
-    # Process per channel across all bands features
+    # Process per channel across all bands features (if selected)
     per_channel_across_bands_features = selected_features.get('per_channel_across_bands', [])
     for channel_idx, channel_name in enumerate(channel_names):
         # Get channel time data

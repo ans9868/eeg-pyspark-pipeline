@@ -95,10 +95,12 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
     class ProcessSubjectUDTF:
         def __init__(self):
             import threading
+            import os
             self.config_manager = config_manager  # ✔️ accessed via closure
             self.expected_electrodes = expected_electrodes  # Pass expected electrodes
             thread_id = threading.get_ident()
-            print(f"✅ ProcessSubjectUDTF: Using config from closure [Thread: {thread_id}]")
+            process_id = os.getpid()
+            print(f"✅ ProcessSubjectUDTF: Using config from closure [PID: {process_id}, Thread: {thread_id}]")
             print(f"   📋 ConfigManager project: {self.config_manager.project_name}")
             if expected_electrodes:
                 print(f"   🧠 Expected electrodes: {len(expected_electrodes)} channels")
@@ -174,6 +176,22 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
             
             # Process each epoch
             print(f"🔄 Processing {len(epochs)} epochs for subject {subject_id}...")
+            
+            # TODO: Performance optimization for large datasets
+            # - Add batch processing (e.g., process 100 epochs at a time) to reduce memory pressure
+            # - Add memory-efficient epoch creation (preload=False for large datasets)
+            # - Add configurable performance settings (batch_size, large_dataset_threshold, memory_efficient)
+            # - Consider vectorized feature computation to reduce per-epoch overhead
+            # - Performance issue: 1,990 epochs took 119s vs 390 epochs took 15s (7.9x slower for 5.1x more data)
+            # ✅ Good News:
+            # 1.2x real-time processing is actually quite fast
+            # Linear scaling would be 5.1x slower, you got 7.9x (only 1.5x worse)
+            # Memory usage is reasonable (~900MB)
+            # Results are correct (no errors, proper feature extraction)
+            # ⚠️ Areas for Improvement:
+            # Per-epoch time increased by 1.6x (could be optimized)
+            # Memory efficiency could be better
+            # Batch processing would help with large datasets
             
             feature_count = 0
             

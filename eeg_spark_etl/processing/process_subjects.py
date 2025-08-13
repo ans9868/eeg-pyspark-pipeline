@@ -67,6 +67,17 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     
     # Create DataFrame from subjects using proper schema
     subjects_metadata_df: DataFrame = spark.createDataFrame(subject_data, get_subject_schema())
+    
+    # Intelligent partitioning: at most x partitions for x subjects
+    num_subjects = len(subject_data)
+    max_partitions = min(num_subjects, 10)  # Cap at 10 partitions to avoid overhead
+    print("🔄 Intelligent partitioning: at most x partitions for x subjects") 
+    if num_subjects <= 10:
+        print(f"📊 Intelligent partitioning: Small dataset, {num_subjects} subjects → {max_partitions} partitions")
+        subjects_metadata_df = subjects_metadata_df.coalesce(max_partitions)
+    else:
+        print(f"📊 Intelligent partitioning: Large dataset, {num_subjects} subjects → using default partitioning. sparkContext.defaultParallelism: {spark.sparkContext.defaultParallelism}.")
+    
     subjects_metadata_df.rdd.setName("subjects_list")
     
     # Debug: Show partitioning info
