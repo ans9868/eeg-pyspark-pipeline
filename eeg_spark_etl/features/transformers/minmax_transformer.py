@@ -133,19 +133,23 @@ class MinMaxTransformer(BaseTransformer):
             target_min, target_max = self.feature_range
             
             # Create UDF for this specific feature column
-            @udf(returnType=DoubleType())
-            def minmax_scale(value):
-                """Apply MinMax scaling to a value."""
-                if value is None:
-                    return None
-                
-                # Handle constant features
-                if feature_col in self.constant_features:
-                    return (target_min + target_max) / 2
-                
-                # Apply MinMax scaling
-                scaled_value = ((value - min_val) / (max_val - min_val)) * (target_max - target_min) + target_min
-                return float(scaled_value)
+            def minmax_scale_udf(min_val, max_val, target_min, target_max, is_constant):
+                @udf(returnType=DoubleType())
+                def minmax_scale(value):
+                    """Apply MinMax scaling to a value."""
+                    if value is None:
+                        return None
+                    
+                    # Handle constant features
+                    if is_constant:
+                        return (target_min + target_max) / 2
+                    
+                    # Apply MinMax scaling
+                    scaled_value = ((value - min_val) / (max_val - min_val)) * (target_max - target_min) + target_min
+                    return float(scaled_value)
+                return minmax_scale
+            
+            minmax_scale = minmax_scale_udf(min_val, max_val, target_min, target_max, feature_col in self.constant_features)
             
             transformed_df = transformed_df.withColumn(
                 feature_col, 

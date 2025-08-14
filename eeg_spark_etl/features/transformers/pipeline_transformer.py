@@ -8,6 +8,10 @@ from pyspark.sql import DataFrame
 from .base_transformer import BaseTransformer
 from .dummy_transformer import DummyTransformer
 from .minmax_transformer import MinMaxTransformer
+from .pca_transformer import PCATransformer
+from .ica_transformer import ICATransformer
+from .zscore_transformer import ZScoreTransformer
+from .spca_transformer import SPCATransformer
 
 
 class FeaturePipeline(BaseTransformer):
@@ -49,9 +53,25 @@ class FeaturePipeline(BaseTransformer):
             print("   📊 Adding MinMaxTransformer")
             self.transformers.append(MinMaxTransformer(self.config))
         
+        if 'Z-score standardization' in transformations:
+            print("   📈 Adding ZScoreTransformer")
+            self.transformers.append(ZScoreTransformer(self.config))
+        
+        if 'PCA (retain 95% variance)' in transformations or 'PCA (manual count)' in transformations:
+            print("   🔍 Adding PCATransformer")
+            self.transformers.append(PCATransformer(self.config))
+        
+        if 'ICA (retain 95% variance)' in transformations or 'ICA (manual count)' in transformations:
+            print("   🧠 Adding ICATransformer")
+            self.transformers.append(ICATransformer(self.config))
+        
+        if 'SPCA (manual count)' in transformations:
+            print("   🎯 Adding SPCATransformer")
+            self.transformers.append(SPCATransformer(self.config))
+        
         if not self.transformers:
             print(f"⚠️  Unknown transformation: {transformations}")
-            print("   Available transformations: 'Dummy (+1)', 'MinMax scaler'")
+            print("   Available transformations: 'Dummy (+1)', 'MinMax scaler', 'Z-score standardization', 'PCA (retain 95% variance)', 'PCA (manual count)', 'ICA (retain 95% variance)', 'ICA (manual count)', 'SPCA (manual count)'")
             raise ValueError(f"Unknown transformation: {transformations}")
     
     def fit(self, train_df: DataFrame) -> 'FeaturePipeline':

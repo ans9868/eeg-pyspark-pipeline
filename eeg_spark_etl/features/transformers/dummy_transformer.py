@@ -79,12 +79,16 @@ class DummyTransformer(BaseTransformer):
             raise ValueError("No feature columns identified during fitting")
         
         # Create UDF for adding +1
-        @udf(returnType=DoubleType())
-        def add_one(value):
-            """Add +1 to the input value."""
-            if value is not None:
-                return float(value) + 1.0
-            return None
+        def add_one_udf():
+            @udf(returnType=DoubleType())
+            def add_one(value):
+                """Add +1 to the input value."""
+                if value is not None:
+                    return float(value) + 1.0
+                return None
+            return add_one
+        
+        add_one = add_one_udf()
         
         # Apply transformation to each feature column
         transformed_df = df
