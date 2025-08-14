@@ -10,6 +10,8 @@ from eeg_spark_etl.features.feature_transformations import transform_features
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 
+MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
+
 def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
@@ -222,7 +224,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
 
     if show_intermediate_results:
         print(f"   Preview of processed subjects:")
-        processed_subjects_df.show(10)
+        processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
     # STEP 2: SAVE PROCESSED SUBJECTS (if configured and not reusing)
@@ -254,7 +256,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         if show_intermediate_results:
             print("   📋 Preview of saved processed subjects:")
             processed_subjects_df.rdd.setName("processed_subjects_combined")
-            processed_subjects_df.show(10)
+            processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
     elif save_processed_subjects == "Yes" and is_reusing_data:
         print("💾 STEP 2: SKIPPING SAVE - Using existing processed subjects data")
         print("   Data already exists and is being reused, no need to save again")
@@ -305,7 +307,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             if show_intermediate_results:
                 print("   📋 Preview of saved transformed features:")
                 transformed_df.rdd.setName("transformed_features")
-                transformed_df.show(10)
+                transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
             
         else:
             print("⚠️  STEP 4: SAVE NOT CONFIGURED - Skipping save of transformed features")
@@ -313,7 +315,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             if show_intermediate_results:
                 print("   📋 Preview of transformed features (not saved):")
                 transformed_df.rdd.setName("transformed_features")
-                transformed_df.show(10)
+                transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
             
         final_df = transformed_df
         if show_intermediate_counts:

@@ -1,6 +1,8 @@
 import yaml
 from typing import Any, Dict, Union, cast, List
 from pathlib import Path
+import re
+
 class ConfigManager:
     """
     Centralized config management for the EEG pipeline.
@@ -105,6 +107,86 @@ class ConfigManager:
                 raise ValueError(f"Missing required PySpark field: {field}")
             if pyspark_config[field] is None:
                 raise ValueError(f"PySpark field '{field}' is None")
+    
+    # ========================================
+    # TRANSFORMATION PARSING METHODS
+    # ========================================
+    def parse_transformation_string(self, transformation_str: str) -> Dict[str, Any]:
+        """
+        Parse transformation string into parameters.
+        
+        Args:
+            transformation_str: String describing the transformation
+            
+        Returns:
+            Dictionary of transformation parameters
+        """
+        params = {}
+        
+        if transformation_str == 'None':
+            params['enabled'] = False
+            return params
+        
+        params['enabled'] = True
+        
+        # Parse PCA parameters
+        if 'PCA' in transformation_str:
+            params['pca'] = {}
+            if 'retain 95% variance' in transformation_str:
+                params['pca']['variance'] = 0.95
+            elif 'manual count' in transformation_str:
+                params['pca']['manual_count'] = True
+                
+        # Parse MinMax scaler parameters
+        if 'MinMax scaler' in transformation_str:
+            params['minmax'] = {}
+            # Default range is [-1, 1]
+            params['minmax']['range'] = [-1.0, 1.0]
+            
+            # Parse custom range if specified
+            if 'range' in transformation_str:
+                # Extract range from string like "MinMax scaler (range: [0, 1])"
+                range_match = re.search(r'range:\s*\[([\d.-]+),\s*([\d.-]+)\]', transformation_str)
+                if range_match:
+                    min_val = float(range_match.group(1))
+                    max_val = float(range_match.group(2))
+                    params['minmax']['range'] = [min_val, max_val]
+            
+        # Parse Z-score parameters
+        if 'Z-score standardization' in transformation_str:
+            params['zscore'] = {}
+            params['zscore']['with_mean'] = True
+            params['zscore']['with_std'] = True
+            
+        # Parse Dummy transformation
+        if 'Dummy (+1)' in transformation_str:
+            params['dummy'] = {}
+            params['dummy']['offset'] = 1.0
+            
+        return params
+    
+    def validate_transformation(self, transformation_str: str) -> bool:
+        """
+        Validate that the transformation string is supported.
+        
+        Args:
+            transformation_str: String describing the transformation
+            
+        Returns:
+            True if transformation is supported
+        """
+        supported_transformations = [
+            'None',
+            'Dummy (+1)',
+            'MinMax scaler',
+            'MinMax scaler (range: [0, 1])',
+            'MinMax scaler (range: [-1, 1])',
+            'PCA (retain 95% variance)',
+            'PCA (manual count)',
+            'Z-score standardization'
+        ]
+        
+        return transformation_str in supported_transformations
     
     # ========================================
     # PROPERTIES FOR CLEAN ACCESS
@@ -264,7 +346,6 @@ class ConfigManager:
         print(f"   Feature Extraction Method: {self.method}")
         print(f"   Show Intermediate Counts: {self.show_intermediate_counts}")
         print(f"   Show Intermediate Results: {self.show_intermediate_results}")
-
 
 
 # Keep this for reference
