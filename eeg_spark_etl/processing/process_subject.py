@@ -45,6 +45,10 @@ def check_config(subject_id: str, config_manager: Any, file_path: str) -> Dict[s
         reject_by_annotation_str = preprocessing_config.get('reject_by_annotation', 'Yes')
         reject_by_annotation = reject_by_annotation_str == 'Yes'
         
+        # Epoch rejection settings
+        use_epoch_rejection = preprocessing_config.get('use_epoch_rejection', 'No') == 'Yes'
+        epoch_rejection_config = preprocessing_config.get('epoch_rejection', {})
+        
         if preprocessing_config.get('sliding_window', 0.5) > 0.95:
             raise ValueError("Sliding window must be less than 0.95")
         # Feature extraction settings
@@ -67,6 +71,8 @@ def check_config(subject_id: str, config_manager: Any, file_path: str) -> Dict[s
             'window_size': window_size,
             'sliding_window': sliding_window,
             'reject_by_annotation': reject_by_annotation,
+            'use_epoch_rejection': use_epoch_rejection,
+            'epoch_rejection_config': epoch_rejection_config,
             'method': method,
             'show_intermediate_results': show_intermediate_results,
             'show_intermediate_counts': show_intermediate_counts,
@@ -139,6 +145,7 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                 # Load raw EEG data
                 raw = mne.io.read_raw_eeglab(file_path, preload=True)
                 
+                
                 # Validate electrode consistency for ML format
                 output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
                 if output_format == "ml" and self.expected_electrodes is not None:
@@ -162,11 +169,32 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                 start_times = np.arange(0, raw.times[-1] - config_params['window_size'], step_size)
                 events = np.array([[int(t * sfreq), 0, 1] for t in start_times])
                 
+                # Prepare epoch rejection parameters if enabled
+                reject_dict = None
+                flat_dict = None
+                
+                if config_params['use_epoch_rejection']:
+                    print(f"   🔍 Configuring epoch rejection for {subject_id}...")
+                    rejection_config = config_params['epoch_rejection_config']
+                    reject_threshold = rejection_config.get('reject', 800.0)  # Default 800 μV
+                    flat_threshold = rejection_config.get('flat', 0.1)  # Default 0.1 μV
+                    
+                    # Convert to MNE format (microvolts to volts)
+                    reject_dict = {'eeg': reject_threshold * 1e-6}  # Convert μV to V
+                    flat_dict = {'eeg': flat_threshold * 1e-6}  # Convert μV to V
+                    
+                    print(f"   📊 Reject threshold: {reject_threshold}μV, Flat threshold: {flat_threshold}μV")
+                else:
+                    print(f"   ℹ️  Epoch rejection disabled for {subject_id}")
+                
                 # Create epochs
+                # TODO allow baselien detrend and preload = false as options in config
                 epochs = mne.Epochs(
                     raw, events, event_id=1, tmin=0, tmax=config_params['window_size'],
-                    baseline=None, detrend=1, preload=True, verbose=False,
-                    reject_by_annotation=config_params['reject_by_annotation']
+                    baseline=None, detrend=None, preload=True, verbose=False,
+                    reject_by_annotation=config_params['reject_by_annotation'],
+                    reject=reject_dict,
+                    flat=flat_dict
                 )
                 
                 print(f"   ✅ Created {len(epochs)} epochs for subject {subject_id}")

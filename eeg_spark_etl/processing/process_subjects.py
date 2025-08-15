@@ -227,7 +227,103 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
-    # STEP 2: SAVE PROCESSED SUBJECTS (if configured and not reusing)
+    # STEP 2: REMOVE EXTREME DATAPOINTS (if configured)
+    # ========================================
+    remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
+    
+    if remove_extreme_datapoints == "Yes":
+        print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
+        
+        # Get extreme datapoint removal configuration
+        extreme_config = config.get('preprocessing', {}).get('extreme_datapoint_removal', {})
+        lower_percentile = extreme_config.get('lower_percentile', 0.01)
+        upper_percentile = extreme_config.get('upper_percentile', 0.99)
+        
+        print(f"   📊 Removing data points outside {lower_percentile} - {upper_percentile} range")
+        
+        # Get the count before removal for comparison
+        if show_intermediate_counts:
+            processed_subjects_df.rdd.setName("count_before_extreme_removal")
+            count_before = processed_subjects_df.count()
+            print(f"   📊 Data points before removal: {count_before}")
+        
+        # Create temp view for SQL operations
+        processed_subjects_df.createOrReplaceTempView("processed_subjects_temp")
+        
+        # Get all numeric columns (excluding metadata columns)
+        numeric_columns = []
+        for field in processed_subjects_df.schema.fields:
+            if field.dataType.typeName() in ['double', 'float', 'integer', 'long']:
+                numeric_columns.append(field.name)
+        
+        print(f"   🔍 Applying to {len(numeric_columns)} numeric columns")
+        
+        # Build SQL query for percentile calculation
+        # from docs: percentile_approx(col, percentage) - Returns the approximate percentile value (a floating point number) of numeric column col at the given percentage.
+        percentile_columns = []
+        for col_name in numeric_columns:
+            percentile_columns.extend([
+                f"percentile_approx({col_name}, {lower_percentile}) as {col_name}_lower",
+                f"percentile_approx({col_name}, {upper_percentile}) as {col_name}_upper"
+            ])
+
+        if show_intermediate_results:
+            print(f"   🔍 SQL percentile columns: {len(percentile_columns)} columns")
+        
+        percentile_sql = f"""
+        SELECT {', '.join(percentile_columns)}
+        FROM processed_subjects_temp
+        """
+        
+        # Calculate percentiles using SQL
+        percentiles_df = spark.sql(percentile_sql)
+        percentiles_row = percentiles_df.first()
+        
+        # Build SQL WHERE clause for filtering
+        where_conditions = []
+        for col_name in numeric_columns:
+            lower_val = percentiles_row[f"{col_name}_lower"]
+            upper_val = percentiles_row[f"{col_name}_upper"]
+            
+            # Only add condition if percentiles are not None
+            if lower_val is not None and upper_val is not None:
+                where_conditions.append(f"({col_name} >= {lower_val} AND {col_name} <= {upper_val})")
+        
+        # Apply filtering using SQL if we have valid conditions
+        if where_conditions:
+            # Combine all conditions with AND
+            combined_where = " AND ".join(where_conditions)
+            
+            # Build final SQL query
+            filter_sql = f"""
+            SELECT *
+            FROM processed_subjects_temp
+            WHERE {combined_where}
+            """
+            
+            print(f"   🔍 Executing SQL filter with {len(where_conditions)} conditions")
+            
+            # Apply the filter using SQL
+            processed_subjects_df = spark.sql(filter_sql)
+            processed_subjects_df.rdd.setName("processed_subjects_after_extreme_removal")
+            
+            # Show results
+            if show_intermediate_counts:
+                processed_subjects_df.rdd.setName("count_after_extreme_removal")
+                count_after = processed_subjects_df.count()
+                removed_count = count_before - count_after
+                removal_percentage = (removed_count / count_before) * 100 if count_before > 0 else 0
+                print(f"   📊 Data points after removal: {count_after}")
+                print(f"   🗑️  Removed {removed_count} data points ({removal_percentage:.2f}%)")
+            else:
+                print(f"   ✅ Extreme datapoint removal completed")
+        else:
+            print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
+    else:
+        print("ℹ️  STEP 2: SKIPPING - Extreme datapoint removal not enabled")
+
+    # ========================================
+    # STEP 3: SAVE PROCESSED SUBJECTS (if configured and not reusing)
     # ========================================
     save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
     
@@ -264,7 +360,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         print("⚠️  STEP 2: SAVE NOT CONFIGURED - Skipping save of processed subjects")
         print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
     # ========================================
-    # STEP 3: FEATURE TRANSFORMATION (always proceed since main.py already checked)
+    # STEP 4: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
     transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
     
@@ -277,7 +373,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             print(f"   Transformed features count: {transformed_df.count()}")
         
         # ========================================
-        # STEP 4: SAVE TRANSFORMED FEATURES (always save if configured)
+        # STEP 5: SAVE TRANSFORMED FEATURES (always save if configured)
         # ========================================
         save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
         

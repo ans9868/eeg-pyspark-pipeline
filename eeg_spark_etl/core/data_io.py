@@ -163,7 +163,14 @@ def save_stage_hash(output_dir: Path, stage: str, config: Dict[str, Any], keys: 
     hash_val: str = hash_stage_config(config, keys)
     stage_dir: Path = output_dir / stage
     stage_dir.mkdir(exist_ok=True)
-    (stage_dir / ".config_hash.txt").write_text(hash_val)
+    
+    # Remove old config hash file if it exists
+    hash_file: Path = stage_dir / ".config_hash.txt"
+    if hash_file.exists():
+        hash_file.unlink()
+    
+    # Write new config hash
+    hash_file.write_text(hash_val)
     print(f"💾 Saved config hash for {stage}: {hash_val[:8]}...")
 
 
