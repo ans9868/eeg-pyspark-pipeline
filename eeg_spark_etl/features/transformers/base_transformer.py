@@ -2,7 +2,7 @@
 Base transformer class for EEG feature transformations.
 """
 
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Tuple, Optional
 from pyspark.sql import DataFrame
 
 
@@ -23,7 +23,17 @@ class BaseTransformer:
         """
         self.config = config
         self.is_fitted = False
+        self.split_manager = None  # Will be set by pipeline
+    
+    def set_split_manager(self, split_manager):
+        """
+        Set the split manager for this transformer.
         
+        Args:
+            split_manager: TrainTestSplitManager instance
+        """
+        self.split_manager = split_manager
+    
     def fit(self, train_df: DataFrame) -> 'BaseTransformer':
         """
         Fit the transformer on training data.

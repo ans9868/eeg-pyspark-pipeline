@@ -76,6 +76,15 @@ class MinMaxTransformer(BaseTransformer):
         Returns:
             Self for method chaining
         """
+        # Use split manager to ensure we're only fitting on train data
+        if self.split_manager is not None:
+            # Filter to only train subjects if split manager is available
+            from pyspark.sql.functions import col
+            train_subjects = self.split_manager.get_train_subjects()
+            if train_subjects:
+                train_df = train_df.filter(col("SubjectID").isin(list(train_subjects)))
+                print(f"🔧 MinMaxTransformer: Filtered to {train_df.count()} train samples for fitting")
+        
         # Identify feature columns (exclude metadata columns)
         exclude_cols = ['SubjectID', 'EpochID', 'label']
         self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]

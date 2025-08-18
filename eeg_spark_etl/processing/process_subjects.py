@@ -9,6 +9,7 @@ from eeg_spark_etl.features.feature_transformations import transform_features
 # ProcessSubjectUDTF is now created via factory function make_process_subject_udtf
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
+from eeg_spark_etl.utils import extract_subject_id
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
 
@@ -47,28 +48,21 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     
     for group_name, file_paths in groups.items():
         for file_path in file_paths:
-            # Extract subject ID from path (e.g., "sub-001" from "/path/to/sub-001/eeg/...")
-            path_parts = file_path.split('/')
-            subject_id = None
-            
-            # Look for subject ID in path parts
-            for part in path_parts:
-                if part.startswith('sub-'):
-                    subject_id = part
-                    break
-            
-            # Fallback: use filename as subject ID (after last '/' or '\')
-            if subject_id is None:
-                import os
-                filename = os.path.basename(file_path)
-                # Remove file extension if present
-                subject_id = os.path.splitext(filename)[0]
+            # Extract subject ID using utility function
+            subject_id = extract_subject_id(file_path)
             
             # Add to subject data with group information
             subject_data.append((subject_id, group_name, file_path))
     
-    # Create DataFrame from subjects using proper schema
+    # Check for duplicate subject IDs using PySpark DataFrame
     subjects_metadata_df: DataFrame = spark.createDataFrame(subject_data, get_subject_schema())
+    unique_subjects_count = subjects_metadata_df.select("SubjectID").distinct().count()
+    total_subjects_count = subjects_metadata_df.count()
+    
+    if unique_subjects_count != total_subjects_count:
+        raise ValueError(f"Duplicate subject IDs found in the data! Found {unique_subjects_count} unique subjects out of {total_subjects_count} total. Please check your file paths and ensure they are unique.")
+    
+    # DataFrame already created above for duplicate checking
     
     # Intelligent partitioning: at most x partitions for x subjects
     num_subjects = len(subject_data)
@@ -227,7 +221,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
-    # STEP 2: REMOVE EXTREME DATAPOINTS (if configured)
+    # STEP 2: REMOVE EXTREME DATAPOINTS (if configured) # Make this into UDF?
     # ========================================
     remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
     
@@ -366,11 +360,22 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     
     if transform_features_flag != 'None':
         print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
-        transformed_df: DataFrame = transform_features(processed_subjects_df, config)
+        transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config)
+        
+        # Combine train and test for final output (maintaining original behavior)
+        transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
         transformed_df.rdd.setName("transformed_features")
+        
+        # Cache the combined DataFrame to avoid recomputation
+        transformed_df = transformed_df.cache()
+        
         if show_intermediate_counts:
             transformed_df.rdd.setName("count_transformed_features")
             print(f"   Transformed features count: {transformed_df.count()}")
+            # Use cached counts from feature_transformations.py instead of recomputing
+            print(f"   Train samples: {transformed_train_df.count()}")
+            if transformed_test_df is not None:
+                print(f"   Test samples: {transformed_test_df.count()}")
         
         # ========================================
         # STEP 5: SAVE TRANSFORMED FEATURES (always save if configured)
@@ -388,7 +393,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                 transformed_df.rdd.setName("count_transformed_features_for_save")
                 print(f"   📊 Data shape: {transformed_df.count()} rows")
             
-            # Save the transformed features
+            # Save the transformed features (combined train + test)
             transformed_df.rdd.setName("save_transformed_features_parquet")
             transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
             
@@ -417,6 +422,12 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         if show_intermediate_counts:
             final_df.rdd.setName("count_final_transformed_features")
             final_count = final_df.count()
+        
+        # Clean up cached DataFrames to free memory
+        transformed_df.unpersist()
+        transformed_train_df.unpersist()
+        if transformed_test_df is not None:
+            transformed_test_df.unpersist()
         
     else:
         print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")

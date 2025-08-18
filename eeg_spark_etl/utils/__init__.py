@@ -6,5 +6,7 @@ This module contains helper functions and utilities that can be used across the 
 
 from typing import List
 
+from .subject_utils import extract_subject_id
+
 # Future utility functions will be added here
-__all__: List[str] = [] 
+__all__: List[str] = ["extract_subject_id"] 
