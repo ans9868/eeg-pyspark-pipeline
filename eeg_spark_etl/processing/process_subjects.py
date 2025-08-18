@@ -207,11 +207,15 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         print(f"   🔍 SQL Query: {sql_query}")
         processed_subjects_df = spark.sql(sql_query)
         processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
-
+        
+        # Cache the processed DataFrame to prevent reprocessing during transformations
+        processed_subjects_df = processed_subjects_df.cache()
         if show_intermediate_counts:
             processed_subjects_df.rdd.setName("count_processed_subjects_features")
-            print(f"   Total features generated: {processed_subjects_df.count()}")
+            print(f"   🔒 Cached processed DataFrame with {processed_subjects_df.count()} rows")
+
     else:
+        print(f"   Using existing processed subjects")
         if show_intermediate_counts:
             processed_subjects_df.rdd.setName("count_existing_processed_subjects")
             print(f"   Using existing processed subjects: {processed_subjects_df.count()} features")
@@ -360,6 +364,8 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     
     if transform_features_flag != 'None':
         print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
+        if show_intermediate_counts:
+            print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
         transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config)
         
         # Combine train and test for final output (maintaining original behavior)
@@ -428,6 +434,27 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         transformed_train_df.unpersist()
         if transformed_test_df is not None:
             transformed_test_df.unpersist()
+        # Clean up processed subjects DataFrame
+        processed_subjects_df.unpersist()
+        
+        # Clean up temp views to prevent any accidental access
+        try:
+            spark.catalog.dropTempView("subjects_metadata")
+            spark.catalog.dropTempView("processed_subjects_temp")
+        except:
+            pass  # Temp views might not exist
+            
+        # Clean up UDTF registration to prevent any accidental calls
+        try:
+            spark.catalog.dropTempFunction("ProcessSubjectUDTF")
+        except:
+            pass  # UDTF might not be registered
+            
+        # Clean up UDTF registration to prevent any accidental calls
+        try:
+            spark.catalog.dropTempFunction("ProcessSubjectUDTF")
+        except:
+            pass  # UDTF might not be registered
         
     else:
         print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
@@ -435,6 +462,15 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         if show_intermediate_counts:
             final_df.rdd.setName("count_final_processed_subjects")
             final_count = final_df.count()
+        # Clean up processed subjects DataFrame when transformations are skipped
+        processed_subjects_df.unpersist()
+        
+        # Clean up temp views to prevent any accidental access
+        try:
+            spark.catalog.dropTempView("subjects_metadata")
+            spark.catalog.dropTempView("processed_subjects_temp")
+        except:
+            pass  # Temp views might not exist
 
     # ========================================
     # FINAL SUMMARY

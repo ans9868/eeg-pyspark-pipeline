@@ -166,8 +166,8 @@ class TrainTestSplitManager:
         """
         if not self.train_subjects and not self.test_subjects:
             # No split configured, return same DataFrame for both
-            print("⚠️  No split configured - using same data for train and test (potential data leakage)")
-            return df, df
+            raise ValueError("No split configured, return same DataFrame for both")
+            # return df, df
         
         from pyspark.sql.functions import col
         
@@ -319,10 +319,6 @@ class FeaturePipeline(BaseTransformer):
         # Split data into train and test
         train_df, test_df = self.split_manager.split_dataframe(df)
         
-        # Cache the split DataFrames to avoid recomputation
-        train_df = train_df.cache()
-        test_df = test_df.cache()
-        
         print(f"📊 Data split: {train_df.count()} train samples, {test_df.count()} test samples")
         
         # Fit on train data only
@@ -331,10 +327,6 @@ class FeaturePipeline(BaseTransformer):
         # Transform both train and test
         transformed_train = self.transform(train_df)
         transformed_test = self.transform(test_df)
-        
-        # Unpersist cached DataFrames to free memory
-        train_df.unpersist()
-        test_df.unpersist()
         
         return transformed_train, transformed_test
     
