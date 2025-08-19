@@ -2,7 +2,7 @@
 Base transformer class for EEG feature transformations.
 """
 
-from typing import Any, Dict, Tuple, Optional
+from typing import Any, Dict, Tuple, Optional, List
 from pyspark.sql import DataFrame
 
 
@@ -24,8 +24,12 @@ class BaseTransformer:
         self.config = config
         self.is_fitted = False
         self.split_manager = None  # Will be set by pipeline
+        
+        # Standard columns to exclude from feature transformations
+        # These are metadata columns that should not be transformed
+        self.exclude_cols = ['SubjectID', 'EpochID', 'Group', 'label']
     
-    def set_split_manager(self, split_manager):
+    def set_split_manager(self, split_manager) -> None:
         """
         Set the split manager for this transformer.
         
@@ -33,6 +37,18 @@ class BaseTransformer:
             split_manager: TrainTestSplitManager instance
         """
         self.split_manager = split_manager
+    
+    def get_feature_columns(self, df: DataFrame) -> List[str]:
+        """
+        Get feature columns by excluding metadata columns.
+        
+        Args:
+            df: DataFrame to extract feature columns from
+            
+        Returns:
+            List of feature column names
+        """
+        return [col for col in df.columns if col not in self.exclude_cols]
     
     def fit(self, train_df: DataFrame) -> 'BaseTransformer':
         """
@@ -58,7 +74,7 @@ class BaseTransformer:
         """
         raise NotImplementedError("Subclasses must implement transform()")
         
-    def fit_transform(self, train_df: DataFrame, test_df: DataFrame = None) -> Tuple[DataFrame, DataFrame]:
+    def fit_transform(self, train_df: DataFrame, test_df: Optional[DataFrame] = None) -> Tuple[DataFrame, DataFrame]:
         """
         Fit on train and transform both train and test.
         

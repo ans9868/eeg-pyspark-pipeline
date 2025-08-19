@@ -2,7 +2,9 @@
 PCA transformer for dimensionality reduction using PySpark ML.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
+from pyspark.ml import Pipeline, PipelineModel
+from typing import Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, udf
 from pyspark.sql.types import DoubleType, ArrayType
@@ -22,7 +24,7 @@ class PCATransformer(BaseTransformer):
     2. Manual count: Use specified number of components
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the PCA transformer.
         
@@ -32,10 +34,10 @@ class PCATransformer(BaseTransformer):
         super().__init__(config)
         self.feature_cols = None
         self.pca_model = None
-        self.scaler_model = None
-        self.pipeline_model = None
-        self.n_components = None
-        self.variance_retained = None
+        self.scaler_model: Optional[PipelineModel] = None
+        self.pipeline_model: Optional[PipelineModel] = None
+        self.n_components: Optional[int] = None
+        self.variance_retained: Optional[float] = None
         self.pca_mode = None  # 'variance' or 'manual'
         
         # Parse configuration
@@ -82,8 +84,7 @@ class PCATransformer(BaseTransformer):
             Self for method chaining
         """
         # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        self.feature_cols = self.get_feature_columns(train_df)
         
         print(f"🔧 PCATransformer: Fitting PCA on {len(self.feature_cols)} feature columns")
         print(f"   Mode: {self.pca_mode}")

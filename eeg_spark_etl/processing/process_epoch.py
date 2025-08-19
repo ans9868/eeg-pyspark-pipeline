@@ -1,12 +1,13 @@
 from typing import Any, Dict, Iterator, Optional, List
 
 from pyspark.sql.types import Row
+from pyspark.ml.linalg import Vectors, DenseVector
 from eeg_spark_etl.utils.feature_extraction_helper import FEATURE_FUNCTIONS
 import numpy as np
 
 # TODO : less forloops and more numpy vectorization for parallilization and possibly joblib for parallel processing the forloops for features extraction 
 
-def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None) -> Iterator[Row]:
+def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None, group: Optional[str] = None) -> Iterator[Row]:
     """
     Processes a single epoch and yields feature data matching the schema.
     
@@ -15,6 +16,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
         subject_id: ID of the subject
         epoch: MNE Epochs object containing the epoch data
         config: Configuration dictionary (passed from UDTF)
+        group: Group label for the subject (optional)
         
     Yields:
         Row objects that match the feature schema
@@ -73,13 +75,13 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     
     # Process based on output format
     if output_format == "ml":
-        yield from process_epoch_ml(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features)
+        yield from process_epoch_ml(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features, group)
     else:  # analysis format
-        yield from process_epoch_analysis(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features)
+        yield from process_epoch_analysis(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features, group)
 
 def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epoch_psd_data: np.ndarray, 
                           freqs: np.ndarray, freq_bands: Dict[str, List[float]], channel_names: List[str], 
-                          selected_features: Dict[str, List[str]]) -> Iterator[Row]:
+                          selected_features: Dict[str, List[str]], group: Optional[str] = None) -> Iterator[Row]:
     """Process epoch in analysis format (long table)"""
     
     # Process per channel per band features (if selected)
@@ -110,6 +112,7 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                     band_feature_row: Row = Row(
                         SubjectID=subject_id,
                         EpochID=str(epoch_id),
+                        Group=group,
                         Electrode=channel_name,
                         WaveBand=band_name,
                         FeatureName=feature_name,
@@ -136,6 +139,7 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                 channel_feature_row: Row = Row(
                     SubjectID=subject_id,
                     EpochID=str(epoch_id),
+                    Group=group,
                     Electrode=channel_name,
                     WaveBand="all_bands", # this is a placeholder, not used for this feature
                     FeatureName=feature_name,
@@ -146,16 +150,13 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
 
 def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epoch_psd_data: np.ndarray, 
                     freqs: np.ndarray, freq_bands: Dict[str, List[float]], channel_names: List[str], 
-                    selected_features: Dict[str, List[str]]) -> Iterator[Row]:
-    """Process epoch in ML format (wide table - one row per epoch)"""
+                    selected_features: Dict[str, List[str]], group: Optional[str] = None) -> Iterator[Row]:
+    """Process epoch in ML format using DenseVector - one row per epoch with all features in a vector"""
     
-    # Initialize feature dictionary
-    features: Dict[str, Any] = {
-        "SubjectID": subject_id,
-        "EpochID": str(epoch_id)
-    }
+    # Collect all feature values in order
+    feature_values: List[float] = []
     
-    # Process per channel per band features (if selected)
+    # Process per channel per band features (if selected) - maintain consistent ordering
     per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
     for channel_idx, channel_name in enumerate(channel_names):
         for band_name, (band_low, band_high) in freq_bands.items():
@@ -176,9 +177,8 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
                 else:
                     raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy for per_channel_per_band")
                 
-                # Add to features dictionary
-                column_name = f"{channel_name}_{band_name}_{feature_name}"
-                features[column_name] = float(feature_value)
+                # Add to feature vector
+                feature_values.append(float(feature_value))
     
     # Process per channel across all bands features (if selected)
     per_channel_across_bands_features = selected_features.get('per_channel_across_bands', [])
@@ -194,11 +194,18 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
             # Calculate feature value (all features are time-domain for this aggregation)
             feature_value = FEATURE_FUNCTIONS[feature_name](channel_data)
             
-            # Add to features dictionary
-            column_name = f"{channel_name}_all_bands_{feature_name}"
-            features[column_name] = float(feature_value)
+            # Add to feature vector
+            feature_values.append(float(feature_value))
     
-    # Create Row for this epoch
-    feature_row: Row = Row(**features)
+    # Create DenseVector from all features
+    features_vector = Vectors.dense(feature_values)
+    
+    # Create Row with DenseVector
+    feature_row: Row = Row(
+        SubjectID=subject_id,
+        EpochID=str(epoch_id),
+        Group=group,
+        features=features_vector
+    )
     yield feature_row
 

@@ -228,7 +228,7 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                 
                 # Process epoch and get features
                 try:
-                    epoch_features = process_epoch(epoch_id, subject_id, epoch, config)
+                    epoch_features = process_epoch(epoch_id, subject_id, epoch, config, group)
                     if show_intermediate_results:
                         for feature in epoch_features: 
                             feature_count += 1

@@ -144,6 +144,13 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     
     spark = builder.getOrCreate()
     
+    # Configure logging to reduce verbose output
+    # print("🔧 Configuring logging levels...")
+    # # Suppress specific verbose loggers
+    
+    # logging.getLogger("org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer").setLevel(logging.ERROR)
+    # logging.getLogger("org.apache.spark.sql.execution.columnar").setLevel(logging.WARN)
+    
     # Add the package directory to Python path for all executor processes
     # Even in local mode with multiple cores, Spark spawns executor processes that need the modules
 

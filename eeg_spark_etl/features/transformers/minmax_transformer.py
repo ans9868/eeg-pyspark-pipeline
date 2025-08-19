@@ -2,7 +2,7 @@
 MinMax transformer that scales features to a specified range.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, Set, List
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import udf, col, min as _min, max as _max
 from pyspark.sql.types import DoubleType
@@ -18,7 +18,7 @@ class MinMaxTransformer(BaseTransformer):
     scales all features to the specified range (default: [-1, 1]).
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the MinMax transformer.
         
@@ -27,9 +27,9 @@ class MinMaxTransformer(BaseTransformer):
         """
         super().__init__(config)
         self.feature_cols = None
-        self.min_values = {}
-        self.max_values = {}
-        self.constant_features = set()  # Track which features are constant
+        self.min_values: Dict[str, float] = {}
+        self.max_values: Dict[str, float] = {}
+        self.constant_features: Set[str] = set()  # Track which features are constant
         self.feature_range = [-1.0, 1.0]  # Default range
         
         # Parse configuration
@@ -86,8 +86,7 @@ class MinMaxTransformer(BaseTransformer):
                 print(f"🔧 MinMaxTransformer: Filtered to {train_df.count()} train samples for fitting")
         
         # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        self.feature_cols = self.get_feature_columns(train_df)
         
         print(f"🔧 MinMaxTransformer: Computing min/max for {len(self.feature_cols)} feature columns")
         

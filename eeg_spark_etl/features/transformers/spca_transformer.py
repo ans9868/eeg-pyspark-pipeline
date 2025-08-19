@@ -2,7 +2,9 @@
 Sparse PCA transformer for sparse principal component analysis using scikit-learn.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
+from pyspark.ml import Pipeline, PipelineModel
+from typing import Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, udf
 from pyspark.sql.types import DoubleType, ArrayType
@@ -21,7 +23,7 @@ class SPCATransformer(BaseTransformer):
     Note: This transformer requires collecting data to driver for SPCA computation.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the SPCA transformer.
         
@@ -29,10 +31,10 @@ class SPCATransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.feature_cols = None
-        self.spca_model = None
-        self.scaler_model = None
-        self.n_components = None
+        self.feature_cols: Optional[List[str]] = None
+        self.spca_model: Optional[PipelineModel] = None
+        self.scaler_model: Optional[PipelineModel] = None
+        self.n_components: Optional[int] = None
         self.alpha = None  # Sparsity parameter
         
         # Parse configuration
@@ -76,8 +78,7 @@ class SPCATransformer(BaseTransformer):
             Self for method chaining
         """
         # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        self.feature_cols = self.get_feature_columns(train_df)
         
         print(f"🔧 SPCATransformer: Fitting SPCA on {len(self.feature_cols)} feature columns")
         print(f"   Components: {self.n_components}")

@@ -8,21 +8,27 @@ from typing import Any, Dict, List, NoReturn, Optional
 import yaml
 from pyspark.sql import SparkSession
 
-from eeg_spark_etl.processing.process_subjects import process_subjects
-from eeg_spark_etl.core.session_builder import get_spark_session
 from eeg_spark_etl.core.config_loader import ConfigManager, load_config
-from eeg_spark_etl.core.data_io import check_mounted_data, check_stage_reuse_robust, save_stage_hash
+from eeg_spark_etl.core.data_io import (
+    check_mounted_data,
+    check_stage_reuse_robust,
+    save_stage_hash,
+)
+from eeg_spark_etl.core.session_builder import get_spark_session
+from eeg_spark_etl.processing.process_subjects import process_subjects
+
 # Removed global_broadcast_config - now using function parameter passing
+
 
 def create_stage_directories(output_dir: Path) -> None:
     """
     Create all stage directories for the pipeline.
-    
+
     Args:
         output_dir: The output directory path where stage directories will be created
     """
     stages: List[str] = ["raw", "processed_subjects", "transformed"]
-    
+
     print(f"📁 Creating stage directories...")
     for stage in stages:
         stage_path: Path = output_dir / stage
@@ -34,30 +40,30 @@ def create_stage_directories(output_dir: Path) -> None:
 def create_output_directory(config: Dict[str, Any]) -> str:
     """
     Create output directory structure based on config.
-    
+
     Args:
         config: Configuration dictionary containing project settings
-        
+
     Returns:
         The created output path as a string
-        
+
     Raises:
         PermissionError: If directory creation fails due to permissions
         Exception: If directory creation fails for other reasons
     """
     # Get project info from config
-    project_config: Dict[str, Any] = config.get('project', {})
-    project_name: str = project_config.get('name', 'eeg_pipeline')
-    base_output_dir: str = project_config.get('output_dir', './data')
-    
+    project_config: Dict[str, Any] = config.get("project", {})
+    project_name: str = project_config.get("name", "eeg_pipeline")
+    base_output_dir: str = project_config.get("output_dir", "./data")
+
     # Create the full output path: base_output_dir/project_name
     output_path: Path = Path(base_output_dir) / project_name
-    
+
     print(f"📁 Creating output directory structure...")
     print(f"   Base directory: {base_output_dir}")
     print(f"   Project name: {project_name}")
     print(f"   Full path: {output_path}")
-    
+
     try:
         # Create the directory and all parent directories
         output_path.mkdir(parents=True, exist_ok=True)
@@ -76,32 +82,33 @@ def create_output_directory(config: Dict[str, Any]) -> str:
 def copy_config_to_output(config_path: str, output_path: str) -> None:
     """
     Copy the config file to the output directory for record keeping.
-    
+
     Args:
         config_path: Path to the source configuration file
         output_path: Path to the output directory where config will be copied
     """
     config_file: Path = Path(config_path)
     output_dir: Path = Path(output_path)
-    
+
     if not config_file.exists():
         print(f"⚠️  Warning: Config file not found at {config_path}")
         return
-    
+
     try:
         # Create a timestamped copy of the config
         from datetime import datetime
+
         timestamp: str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         # Copy with timestamp: config_YYYYMMDD_HHMMSS.yaml
         config_copy_name: str = f"config_{timestamp}.yaml"
         config_copy_path: Path = output_dir / config_copy_name
-        
+
         shutil.copy2(config_file, config_copy_path)
         print(f"📋 Config copied to output directory:")
         print(f"   Source: {config_file}")
         print(f"   Destination: {config_copy_path}\n")
-        
+
     except PermissionError:
         print(f"⚠️  Warning: Cannot copy config file to {output_path}")
         print("   Continuing without config backup...")
@@ -113,7 +120,7 @@ def copy_config_to_output(config_path: str, output_path: str) -> None:
 def main() -> None:
     """
     Main function to run the EEG processing pipeline.
-    
+
     This function:
     1. Parses command line arguments
     2. Loads and validates configuration
@@ -124,7 +131,9 @@ def main() -> None:
     7. Reports execution time and results
     """
     abs_start_time: float = time.time()
-    parser: argparse.ArgumentParser = argparse.ArgumentParser(description="EEG Full Pipeline")
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        description="EEG Full Pipeline"
+    )
     parser.add_argument(
         "--config", type=str, required=True, help="Path to the config file"
     )
@@ -135,7 +144,9 @@ def main() -> None:
         config_manager = ConfigManager(args.config)
         config = config_manager.get_raw_config()  # For backward compatibility
     except FileNotFoundError:
-        print(f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder")
+        print(
+            f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder"
+        )
         return
     except yaml.YAMLError as e:
         print(f"Error parsing config file: {e}")
@@ -143,12 +154,14 @@ def main() -> None:
 
     # Check that paths in config exist and are accessible using data_io
     if not check_mounted_data(config):
-        print("Error: Some data paths are not accessible. Please check the configuration.")
+        print(
+            "Error: Some data paths are not accessible. Please check the configuration."
+        )
         return
-        
+
     # Get Spark session
     spark: SparkSession = get_spark_session(config)
-     
+
     # Pass config to process_subjects via function parameters
     print("\n🔄 Passing config to process_subjects via function parameters...")
 
@@ -167,12 +180,14 @@ def main() -> None:
 
     # Check for existing transformed data (final output)
     output_dir: Path = Path(output_path)
-    
+
     # Check if transformed data already exists using robust checking
-    transformed_reuse: str = config.get('data_input', {}).get('reuse_transformed', 'No')
+    transformed_reuse: str = config.get("data_input", {}).get("reuse_transformed", "No")
     if transformed_reuse == "Yes":
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-        can_reuse, reason = check_stage_reuse_robust(output_dir, "transformed", config, transformed_keys, transformed_reuse)
+        can_reuse, reason = check_stage_reuse_robust(
+            output_dir, "transformed", config, transformed_keys, transformed_reuse
+        )
         if can_reuse:
             print(f"✅ {reason}")
             print("🎯 Transformed data already exists - pipeline completed! 🎯 🎯 🎯")
@@ -180,7 +195,9 @@ def main() -> None:
             return
         else:
             print(f"⚠️  {reason}")
-            print("🔄 Transformed data not found or config changed - proceeding with processing...")
+            print(
+                "🔄 Transformed data not found or config changed - proceeding with processing..."
+            )
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
 
@@ -192,10 +209,13 @@ def main() -> None:
 
     spark_end_time: float = time.time()
 
-    print(f"Total execution spark execution time: {spark_end_time - spark_start_time:.2f} seconds")
+    print(
+        f"Total execution spark execution time: {spark_end_time - spark_start_time:.2f} seconds"
+    )
     print(f"Total execution time: {spark_end_time - abs_start_time:.2f} seconds")
 
     spark.stop()
+
 
 if __name__ == "__main__":
     main()

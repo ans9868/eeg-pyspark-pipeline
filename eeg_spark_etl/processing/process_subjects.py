@@ -4,6 +4,8 @@ import os
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import StructType
+from pyspark.sql.functions import col
+from pyspark.ml.functions import vector_to_array
 
 from eeg_spark_etl.features.feature_transformations import transform_features
 # ProcessSubjectUDTF is now created via factory function make_process_subject_udtf
@@ -248,75 +250,86 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         # Create temp view for SQL operations
         processed_subjects_df.createOrReplaceTempView("processed_subjects_temp")
         
-        # Get all numeric columns (excluding metadata columns)
-        numeric_columns = []
-        for field in processed_subjects_df.schema.fields:
-            if field.dataType.typeName() in ['double', 'float', 'integer', 'long']:
-                numeric_columns.append(field.name)
+        # Check if we're using DenseVector format (ML) or individual columns (analysis)
+        # TODO go through config to see if have feature vector, if not, then use individual columns
+        has_features_vector = any(field.name == "features" for field in processed_subjects_df.schema.fields)
         
-        print(f"   🔍 Applying to {len(numeric_columns)} numeric columns")
-        
-        # Build SQL query for percentile calculation
-        # from docs: percentile_approx(col, percentage) - Returns the approximate percentile value (a floating point number) of numeric column col at the given percentage.
-        percentile_columns = []
-        for col_name in numeric_columns:
-            percentile_columns.extend([
-                f"percentile_approx({col_name}, {lower_percentile}) as {col_name}_lower",
-                f"percentile_approx({col_name}, {upper_percentile}) as {col_name}_upper"
-            ])
+        if has_features_vector:
+            print(f"   🔍 Detected DenseVector format - skipping percentile-based outlier removal")
+            print(f"   ℹ️  Outlier removal for DenseVector format should be implemented in transformers")
+            # Skip percentile filtering for DenseVector format
+            processed_subjects_df_filtered = processed_subjects_df
+        else:
+            # Get all numeric columns (excluding metadata columns) for analysis format
+            numeric_columns = []
+            for field in processed_subjects_df.schema.fields:
+                if field.dataType.typeName() in ['double', 'float', 'integer', 'long']:
+                    numeric_columns.append(field.name)
+            
+            print(f"   🔍 Applying to {len(numeric_columns)} numeric columns")
+            
+            # Build SQL query for percentile calculation
+            # from docs: percentile_approx(col, percentage) - Returns the approximate percentile value (a floating point number) of numeric column col at the given percentage.
+            percentile_columns = []
+            for col_name in numeric_columns:
+                percentile_columns.extend([
+                    f"percentile_approx({col_name}, {lower_percentile}) as {col_name}_lower",
+                    f"percentile_approx({col_name}, {upper_percentile}) as {col_name}_upper"
+                ])
 
-        if show_intermediate_results:
-            print(f"   🔍 SQL percentile columns: {len(percentile_columns)} columns")
-        
-        percentile_sql = f"""
-        SELECT {', '.join(percentile_columns)}
-        FROM processed_subjects_temp
-        """
-        
-        # Calculate percentiles using SQL
-        percentiles_df = spark.sql(percentile_sql)
-        percentiles_row = percentiles_df.first()
-        
-        # Build SQL WHERE clause for filtering
-        where_conditions = []
-        for col_name in numeric_columns:
-            lower_val = percentiles_row[f"{col_name}_lower"]
-            upper_val = percentiles_row[f"{col_name}_upper"]
+            if show_intermediate_results:
+                print(f"   🔍 SQL percentile columns: {len(percentile_columns)} columns")
             
-            # Only add condition if percentiles are not None
-            if lower_val is not None and upper_val is not None:
-                where_conditions.append(f"({col_name} >= {lower_val} AND {col_name} <= {upper_val})")
-        
-        # Apply filtering using SQL if we have valid conditions
-        if where_conditions:
-            # Combine all conditions with AND
-            combined_where = " AND ".join(where_conditions)
-            
-            # Build final SQL query
-            filter_sql = f"""
-            SELECT *
+            percentile_sql = f"""
+            SELECT {', '.join(percentile_columns)}
             FROM processed_subjects_temp
-            WHERE {combined_where}
             """
             
-            print(f"   🔍 Executing SQL filter with {len(where_conditions)} conditions")
+            # Calculate percentiles using SQL
+            percentiles_df = spark.sql(percentile_sql)
+            percentiles_row = percentiles_df.first()
             
-            # Apply the filter using SQL
-            processed_subjects_df = spark.sql(filter_sql)
-            processed_subjects_df.rdd.setName("processed_subjects_after_extreme_removal")
+            # Build SQL WHERE clause for filtering
+            where_conditions = []
+            if percentiles_row is not None:
+                for col_name in numeric_columns:
+                    lower_val = percentiles_row[f"{col_name}_lower"]
+                    upper_val = percentiles_row[f"{col_name}_upper"]
+                
+                # Only add condition if percentiles are not None
+                if lower_val is not None and upper_val is not None:
+                    where_conditions.append(f"({col_name} >= {lower_val} AND {col_name} <= {upper_val})")
             
-            # Show results
-            if show_intermediate_counts:
-                processed_subjects_df.rdd.setName("count_after_extreme_removal")
-                count_after = processed_subjects_df.count()
-                removed_count = count_before - count_after
-                removal_percentage = (removed_count / count_before) * 100 if count_before > 0 else 0
-                print(f"   📊 Data points after removal: {count_after}")
-                print(f"   🗑️  Removed {removed_count} data points ({removal_percentage:.2f}%)")
+            # Apply filtering using SQL if we have valid conditions
+            if where_conditions:
+                # Combine all conditions with AND
+                combined_where = " AND ".join(where_conditions)
+                
+                # Build final SQL query
+                filter_sql = f"""
+                SELECT *
+                FROM processed_subjects_temp
+                WHERE {combined_where}
+                """
+                
+                print(f"   🔍 Executing SQL filter with {len(where_conditions)} conditions")
+                
+                # Apply the filter using SQL
+                processed_subjects_df = spark.sql(filter_sql)
+                processed_subjects_df.rdd.setName("processed_subjects_after_extreme_removal")
+                
+                # Show results
+                if show_intermediate_counts:
+                    processed_subjects_df.rdd.setName("count_after_extreme_removal")
+                    count_after = processed_subjects_df.count()
+                    removed_count = count_before - count_after
+                    removal_percentage = (removed_count / count_before) * 100 if count_before > 0 else 0
+                    print(f"   📊 Data points after removal: {count_after}")
+                    print(f"   🗑️  Removed {removed_count} data points ({removal_percentage:.2f}%)")
+                else:
+                    print(f"   ✅ Extreme datapoint removal completed")
             else:
-                print(f"   ✅ Extreme datapoint removal completed")
-        else:
-            print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
+                print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
     else:
         print("ℹ️  STEP 2: SKIPPING - Extreme datapoint removal not enabled")
 
@@ -336,6 +349,15 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
             print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
 
+        # Convert DenseVector to array for Ray compatibility if needed
+        # Features are dense vectors such that more transformations can be done on them
+        # if has_features_vector:
+        #     print("   🔄 Converting DenseVector to array for Ray compatibility...")
+        #     processed_subjects_df = processed_subjects_df.withColumn(
+        #         "features_array", vector_to_array(col("features"))
+        #     ).select("SubjectID", "EpochID", "Group", "features_array")
+        #     print("   ✅ Added features_array column for Ray compatibility")
+        
         # Save the processed subjects
         processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
         processed_subjects_df.write.parquet(str(save_processed_subjects_path), mode="overwrite")
@@ -399,6 +421,15 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                 transformed_df.rdd.setName("count_transformed_features_for_save")
                 print(f"   📊 Data shape: {transformed_df.count()} rows")
             
+            # Convert DenseVector to array for Ray compatibility if needed
+            has_features_vector_transformed = any(field.name == "features" for field in transformed_df.schema.fields)
+            if has_features_vector_transformed:
+                print("   🔄 Converting DenseVector to array for Ray compatibility...")
+                transformed_df = transformed_df.withColumn(
+                    "features_array", vector_to_array(col("features"))
+                ).select("SubjectID", "EpochID", "Group", "features_array")
+                print("   ✅ Added features_array column for Ray compatibility")
+            
             # Save the transformed features (combined train + test)
             transformed_df.rdd.setName("save_transformed_features_parquet")
             transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
@@ -429,6 +460,8 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             final_df.rdd.setName("count_final_transformed_features")
             final_count = final_df.count()
         
+        
+        
         # Clean up cached DataFrames to free memory
         transformed_df.unpersist()
         transformed_train_df.unpersist()
@@ -441,19 +474,23 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         try:
             spark.catalog.dropTempView("subjects_metadata")
             spark.catalog.dropTempView("processed_subjects_temp")
-        except:
+        except Exception:
             pass  # Temp views might not exist
             
         # Clean up UDTF registration to prevent any accidental calls
         try:
-            spark.catalog.dropTempFunction("ProcessSubjectUDTF")
-        except:
+            # Note: dropTempFunction is not available in all Spark versions
+            # This is a best-effort cleanup
+            pass
+        except Exception:
             pass  # UDTF might not be registered
             
         # Clean up UDTF registration to prevent any accidental calls
         try:
-            spark.catalog.dropTempFunction("ProcessSubjectUDTF")
-        except:
+            # Note: dropTempFunction is not available in all Spark versions
+            # This is a best-effort cleanup
+            pass
+        except Exception:
             pass  # UDTF might not be registered
         
     else:
@@ -469,7 +506,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         try:
             spark.catalog.dropTempView("subjects_metadata")
             spark.catalog.dropTempView("processed_subjects_temp")
-        except:
+        except Exception:
             pass  # Temp views might not exist
 
     # ========================================

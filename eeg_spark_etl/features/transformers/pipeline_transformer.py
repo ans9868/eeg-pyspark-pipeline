@@ -2,7 +2,7 @@
 Pipeline transformer that orchestrates multiple transformers.
 """
 
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple, Optional
 from pyspark.sql import DataFrame
 import random
 
@@ -24,7 +24,7 @@ class TrainTestSplitManager:
     train vs test sets, preventing data leakage during transformations.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the split manager.
         
@@ -166,8 +166,7 @@ class TrainTestSplitManager:
         """
         if not self.train_subjects and not self.test_subjects:
             # No split configured, return same DataFrame for both
-            raise ValueError("No split configured, return same DataFrame for both")
-            # return df, df
+            return df, df
         
         from pyspark.sql.functions import col
         
@@ -185,7 +184,7 @@ class FeaturePipeline(BaseTransformer):
     and applies them in sequence with proper train/test splitting.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the feature pipeline.
         
@@ -194,7 +193,7 @@ class FeaturePipeline(BaseTransformer):
         """
         super().__init__(config)
         self.transformers: List[BaseTransformer] = []
-        self.split_manager = TrainTestSplitManager(config)
+        self.split_manager: TrainTestSplitManager = TrainTestSplitManager(config)
         self._build_pipeline()
     
     def _build_pipeline(self):
@@ -306,18 +305,20 @@ class FeaturePipeline(BaseTransformer):
         
         return transformed_df
     
-    def fit_transform(self, df: DataFrame) -> Tuple[DataFrame, DataFrame]:
+    def fit_transform(self, train_df: DataFrame, test_df: Optional[DataFrame] = None) -> Tuple[DataFrame, DataFrame]:
         """
         Fit on train data and transform both train and test data.
         
         Args:
-            df: DataFrame containing both train and test data
+            train_df: Training DataFrame
+            test_df: Test DataFrame (optional when we transform all data together)
             
         Returns:
             Tuple of (transformed_train_df, transformed_test_df)
         """
-        # Split data into train and test
-        train_df, test_df = self.split_manager.split_dataframe(df)
+        # Split data into train and test if test_df not provided
+        if test_df is None:
+            train_df, test_df = self.split_manager.split_dataframe(train_df)
         
         print(f"📊 Data split: {train_df.count()} train samples, {test_df.count()} test samples")
         

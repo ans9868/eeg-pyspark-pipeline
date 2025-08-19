@@ -2,7 +2,10 @@
 ICA transformer for independent component analysis using PySpark ML.
 """
 
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
+from sklearn.decomposition import FastICA
+from sklearn.preprocessing import StandardScaler as SklearnStandardScaler
+from typing import Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, udf
 from pyspark.sql.types import DoubleType, ArrayType
@@ -24,7 +27,7 @@ class ICATransformer(BaseTransformer):
     Note: This transformer requires collecting data to driver for ICA computation.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the ICA transformer.
         
@@ -32,12 +35,12 @@ class ICATransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.feature_cols = None
-        self.ica_model = None
-        self.scaler_model = None
-        self.n_components = None
-        self.ica_mode = None  # 'variance' or 'manual'
-        self.variance_retained = None
+        self.feature_cols: Optional[List[str]] = None
+        self.ica_model: Optional[FastICA] = None
+        self.scaler_model: Optional[SklearnStandardScaler] = None
+        self.n_components: Optional[int] = None
+        self.ica_mode: Optional[str] = None  # 'variance' or 'manual'
+        self.variance_retained: Optional[float] = None
         
         # Parse configuration
         self._parse_config()
@@ -83,8 +86,7 @@ class ICATransformer(BaseTransformer):
             Self for method chaining
         """
         # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        self.feature_cols = self.get_feature_columns(train_df)
         
         print(f"🔧 ICATransformer: Fitting ICA on {len(self.feature_cols)} feature columns")
         print(f"   Mode: {self.ica_mode}")

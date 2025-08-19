@@ -1,4 +1,5 @@
 from pyspark.sql.types import StructType, StructField, StringType, FloatType
+from pyspark.ml.linalg import VectorUDT
 
 # Subject table schema, - not used but its good for reference -
 def get_subject_schema() -> StructType:
@@ -11,12 +12,12 @@ def get_subject_schema() -> StructType:
 from typing import Optional, Dict, Any, List
 import mne
 
-# Features table schema 
 def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = None, config: Optional[Dict[str, Any]] = None) -> StructType:
     if schema_type == "analysis":
         return StructType([
             StructField("SubjectID", StringType(), False),
             StructField("EpochID", StringType(), False),
+            StructField("Group", StringType(), True),
             StructField("Electrode", StringType(), True),
             StructField("WaveBand", StringType(), True), # is waveband needed ? since we can use table_type
             StructField("FeatureName", StringType(), True), 
@@ -31,48 +32,70 @@ def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = No
     else:
         raise ValueError(f"Unknown schema type: {schema_type}. Valid types are 'analysis' and 'ml'")
 
+# KEEP - Deprecated but may bring back in the future. Features table schema  where each row is a feature for a subject and epoch 
 def generate_ml_schema(channel_names: List[str], config: Dict[str, Any]) -> StructType:
     """
-    Generate ML schema based on electrodes, frequency bands, and selected features.
+    Generate ML schema using DenseVector format for features.
     
     Args:
         channel_names: List of channel names from the EEG data
         config: Configuration dictionary containing frequency bands and features
         
     Returns:
-        StructType: ML-optimized schema with one column per feature
+        StructType: ML-optimized schema with DenseVector for features
     """
-    # Base fields
-    base_fields = [
+    # Schema with DenseVector for all features
+    return StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False)
-    ]
+        StructField("EpochID", StringType(), False), 
+        StructField("Group", StringType(), True),
+        StructField("features", VectorUDT(), False)  # DenseVector containing all features
+    ])
+
+
+
+# def generate_ml_schema(channel_names: List[str], config: Dict[str, Any]) -> StructType:
+#     """
+#     Generate ML schema based on electrodes, frequency bands, and selected features.
     
-    # Use provided channel names
-    electrodes = channel_names
+#     Args:
+#         channel_names: List of channel names from the EEG data
+#         config: Configuration dictionary containing frequency bands and features
+        
+#     Returns:
+#         StructType: ML-optimized schema with one column per feature
+#     """
+#     # Base fields
+#     base_fields = [
+#         StructField("SubjectID", StringType(), False),
+#         StructField("EpochID", StringType(), False)
+#     ]
     
-    # Get frequency bands and features from config
-    freq_bands = config.get('preprocessing', {}).get('bands', {})
-    feature_config = config.get('feature_extraction', {})
-    selected_features = feature_config.get('features', {})
+#     # Use provided channel names
+#     electrodes = channel_names
     
-    # Generate per channel per band features
-    per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
-    for electrode in electrodes:
-        for band_name in freq_bands.keys():
-            for feature_name in per_channel_per_band_features:
-                if feature_name == 'none':
-                    continue
-                column_name = f"{electrode}_{band_name}_{feature_name}"
-                base_fields.append(StructField(column_name, FloatType(), True))
+#     # Get frequency bands and features from config
+#     freq_bands = config.get('preprocessing', {}).get('bands', {})
+#     feature_config = config.get('feature_extraction', {})
+#     selected_features = feature_config.get('features', {})
     
-    # Generate per channel across all bands features
-    per_channel_across_bands_features = selected_features.get('per_channel_across_bands', [])
-    for electrode in electrodes:
-        for feature_name in per_channel_across_bands_features:
-            if feature_name == 'none':
-                continue
-            column_name = f"{electrode}_all_bands_{feature_name}"
-            base_fields.append(StructField(column_name, FloatType(), True))
+#     # Generate per channel per band features
+#     per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
+#     for electrode in electrodes:
+#         for band_name in freq_bands.keys():
+#             for feature_name in per_channel_per_band_features:
+#                 if feature_name == 'none':
+#                     continue
+#                 column_name = f"{electrode}_{band_name}_{feature_name}"
+#                 base_fields.append(StructField(column_name, FloatType(), True))
     
-    return StructType(base_fields)
+#     # Generate per channel across all bands features
+#     per_channel_across_bands_features = selected_features.get('per_channel_across_bands', [])
+#     for electrode in electrodes:
+#         for feature_name in per_channel_across_bands_features:
+#             if feature_name == 'none':
+#                 continue
+#             column_name = f"{electrode}_all_bands_{feature_name}"
+#             base_fields.append(StructField(column_name, FloatType(), True))
+    
+#     return StructType(base_fields)

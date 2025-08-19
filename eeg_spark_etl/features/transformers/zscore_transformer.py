@@ -2,7 +2,7 @@
 Z-score standardization transformer using PySpark ML.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, Set, List
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import udf, col, mean as _mean, stddev as _stddev
 from pyspark.sql.types import DoubleType
@@ -18,7 +18,7 @@ class ZScoreTransformer(BaseTransformer):
     Handles constant features by setting them to 0.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the Z-score transformer.
         
@@ -27,9 +27,9 @@ class ZScoreTransformer(BaseTransformer):
         """
         super().__init__(config)
         self.feature_cols = None
-        self.mean_values = {}
-        self.std_values = {}
-        self.constant_features = set()  # Track which features are constant
+        self.mean_values: Dict[str, float] = {}
+        self.std_values: Dict[str, float] = {}
+        self.constant_features: Set[str] = set()  # Track which features are constant
         
         # Validate that we're using ML format
         self._validate_format()
@@ -56,8 +56,7 @@ class ZScoreTransformer(BaseTransformer):
             Self for method chaining
         """
         # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        self.feature_cols = self.get_feature_columns(train_df)
         
         print(f"🔧 ZScoreTransformer: Computing mean/std for {len(self.feature_cols)} feature columns")
         

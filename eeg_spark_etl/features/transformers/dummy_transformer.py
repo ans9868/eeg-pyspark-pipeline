@@ -1,28 +1,29 @@
 """
-Dummy transformer that adds +1 to each feature value.
-This is a simple example transformer using UDFs.
+Dummy transformer that adds +1 to each feature value in DenseVector.
+This is a simple example transformer using MLlib Vector operations.
 """
 
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Set, Optional
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import udf, col, when
 from pyspark.sql.types import DoubleType
+from pyspark.ml.linalg import Vectors, VectorUDT, DenseVector
 
 from .base_transformer import BaseTransformer
 
 
 class DummyTransformer(BaseTransformer):
     """
-    Dummy transformer that adds +1 to each feature value.
+    Dummy transformer that adds +1 to each feature value in DenseVector.
     
-    This transformer demonstrates the use of UDFs for feature transformations.
-    It's currently only supported for ML format (wide table).
+    This transformer demonstrates the use of UDFs for DenseVector transformations.
+    Works with ML format using DenseVector features column.
     
-    NEW: Only applies +1 to subjects that were used during fitting (train subjects).
+    Only applies +1 to subjects that were used during fitting (train subjects).
     Test subjects remain unchanged to demonstrate proper train/test split.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any]) -> None:
         """
         Initialize the dummy transformer.
         
@@ -30,7 +31,6 @@ class DummyTransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.feature_cols = None
         self.train_subjects_used_in_fit: Set[str] = set()  # Track subjects used during fitting
         
         # Validate that we're using ML format
@@ -49,10 +49,10 @@ class DummyTransformer(BaseTransformer):
     
     def fit(self, train_df: DataFrame) -> 'DummyTransformer':
         """
-        Fit the transformer (for dummy transformer, just identify feature columns and track train subjects).
+        Fit the transformer (for dummy transformer, just track train subjects).
         
         Args:
-            train_df: Training DataFrame
+            train_df: Training DataFrame with DenseVector features
             
         Returns:
             Self for method chaining
@@ -71,60 +71,56 @@ class DummyTransformer(BaseTransformer):
             self.train_subjects_used_in_fit = set(train_df.select("SubjectID").distinct().rdd.flatMap(lambda x: x).collect())
             print(f"🔧 DummyTransformer: Tracked {len(self.train_subjects_used_in_fit)} train subjects for +1 transformation")
         
-        # Identify feature columns (exclude metadata columns)
-        exclude_cols = ['SubjectID', 'EpochID', 'label']
-        self.feature_cols = [col for col in train_df.columns if col not in exclude_cols]
+        # Validate that we have the expected DenseVector schema
+        if "features" not in train_df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        print(f"🔧 DummyTransformer fitted on {len(self.feature_cols)} feature columns")
+        print(f"🔧 DummyTransformer fitted for DenseVector transformation")
         self.is_fitted = True
         
         return self
     
     def transform(self, df: DataFrame) -> DataFrame:
         """
-        Transform the data by adding +1 to each feature value for train subjects only.
+        Transform the DenseVector by adding +1 to each feature value for train subjects only.
         
         Args:
-            df: DataFrame to transform
+            df: DataFrame with DenseVector features to transform
             
         Returns:
-            Transformed DataFrame
+            Transformed DataFrame with modified DenseVector
         """
         if not self.is_fitted:
             raise ValueError("Transformer must be fitted before calling transform()")
         
-        if self.feature_cols is None:
-            raise ValueError("No feature columns identified during fitting")
+        # Validate that we have the expected DenseVector schema
+        if "features" not in df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        # Create UDF for adding +1
-        def add_one_udf():
-            @udf(returnType=DoubleType())
-            def add_one(value):
-                """Add +1 to the input value."""
-                if value is not None:
-                    return float(value) + 1.0
-                return None
-            return add_one
+        # Create UDF for adding +1 to DenseVector
+        @udf(returnType=VectorUDT())
+        def add_one_to_vector(vector):
+            """Add +1 to each element in the DenseVector."""
+            if vector is not None:
+                # Convert to array, add 1, convert back to DenseVector
+                array = vector.toArray()
+                modified_array = array + 1.0  # numpy broadcasting
+                return Vectors.dense(modified_array)
+            return vector
         
-        add_one = add_one_udf()
-        
-        # Apply transformation to each feature column
-        transformed_df = df
-        for feature_col in self.feature_cols:
-            # Only apply +1 to subjects that were used during fitting (train subjects)
-            # Test subjects remain unchanged
-            transformed_df = transformed_df.withColumn(
-                feature_col, 
-                when(col("SubjectID").isin(list(self.train_subjects_used_in_fit)), 
-                     add_one(col(feature_col)))
-                .otherwise(col(feature_col))  # Keep original value for test subjects
-            )
+        # Apply transformation only to train subjects, leave test subjects unchanged
+        transformed_df = df.withColumn(
+            "features",
+            when(col("SubjectID").isin(list(self.train_subjects_used_in_fit)), 
+                 add_one_to_vector(col("features")))
+            .otherwise(col("features"))  # Keep original vector for test subjects
+        )
         
         # Count how many subjects were transformed vs unchanged
         train_count = transformed_df.filter(col("SubjectID").isin(list(self.train_subjects_used_in_fit))).count()
         test_count = transformed_df.filter(~col("SubjectID").isin(list(self.train_subjects_used_in_fit))).count()
         
-        print(f"✅ DummyTransformer applied (+1) to {len(self.feature_cols)} feature columns")
+        print(f"✅ DummyTransformer applied (+1) to DenseVector features")
         print(f"   📊 Train subjects (with +1): {train_count} samples")
         print(f"   📊 Test subjects (unchanged): {test_count} samples")
         
