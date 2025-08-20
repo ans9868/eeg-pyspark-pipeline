@@ -31,7 +31,6 @@ class DummyTransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.train_subjects_used_in_fit: Set[str] = set()  # Track subjects used during fitting
         
         # Validate that we're using ML format
         self._validate_format()
@@ -65,11 +64,11 @@ class DummyTransformer(BaseTransformer):
             if train_subjects:
                 train_df = train_df.filter(col("SubjectID").isin(list(train_subjects)))
                 print(f"🔧 DummyTransformer: Filtered to {train_df.count()} train samples for fitting")
-        
-        # Track which subjects were actually used during fitting
-        if train_df.count() > 0:
-            self.train_subjects_used_in_fit = set(train_df.select("SubjectID").distinct().rdd.flatMap(lambda x: x).collect())
-            print(f"🔧 DummyTransformer: Tracked {len(self.train_subjects_used_in_fit)} train subjects for +1 transformation")
+                print(f"🔧 DummyTransformer: Using {len(train_subjects)} train subjects from split manager")
+            else:
+                print("⚠️  DummyTransformer: No train subjects found in split manager")
+        else:
+            print("⚠️  DummyTransformer: No split manager available - fitting on all data")
         
         # Validate that we have the expected DenseVector schema
         if "features" not in train_df.columns:
@@ -109,16 +108,19 @@ class DummyTransformer(BaseTransformer):
             return vector
         
         # Apply transformation only to train subjects, leave test subjects unchanged
+        # Use split manager's train subjects for consistency
+        train_subjects = self.split_manager.get_train_subjects() if self.split_manager else set()
+        
         transformed_df = df.withColumn(
             "features",
-            when(col("SubjectID").isin(list(self.train_subjects_used_in_fit)), 
+            when(col("SubjectID").isin(list(train_subjects)), 
                  add_one_to_vector(col("features")))
             .otherwise(col("features"))  # Keep original vector for test subjects
         )
         
         # Count how many subjects were transformed vs unchanged
-        train_count = transformed_df.filter(col("SubjectID").isin(list(self.train_subjects_used_in_fit))).count()
-        test_count = transformed_df.filter(~col("SubjectID").isin(list(self.train_subjects_used_in_fit))).count()
+        train_count = transformed_df.filter(col("SubjectID").isin(list(train_subjects))).count()
+        test_count = transformed_df.filter(~col("SubjectID").isin(list(train_subjects))).count()
         
         print(f"✅ DummyTransformer applied (+1) to DenseVector features")
         print(f"   📊 Train subjects (with +1): {train_count} samples")
