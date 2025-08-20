@@ -1,0 +1,86 @@
+# Dummy configuration for testing StandardScaler transformer
+# This config demonstrates how to configure StandardScaler in your pipeline
+
+project:
+  name: "standard_scaler_test"
+  output_dir: "./test_output"
+  experiment_type: "ML (Classification)"
+  subjects_or_events: "subjects"
+  artifact_removal: "None"
+  deployment_method: "Docker"
+  config_name: "dummy_standard_scaler_config.yaml"
+
+data_input:
+  groups:
+    control:
+      - "/data/control/sub-001_eeg.set"
+      - "/data/control/sub-002_eeg.set"
+      - "/data/control/sub-003_eeg.set"
+    patient:
+      - "/data/patient/sub-004_eeg.set"
+      - "/data/patient/sub-005_eeg.set"
+      - "/data/patient/sub-006_eeg.set"
+  reuse_processed_subjects: "No"
+  save_processed_subjects: "Yes"
+  reuse_transformed: "No"
+  save_transformed: "Yes"
+
+preprocessing:
+  bands:
+    Delta: [0.5, 4]
+    Theta: [4, 8]
+    Alpha: [8, 12]
+    Beta: [12, 30]
+  window_size: 3.0
+  sliding_window: 0.0
+  reject_by_annotation: "Yes"
+  use_epoch_rejection: "Yes"
+  epoch_rejection:
+    reject: 800
+    flat: 0.1
+  remove_extreme_datapoints: "No"
+  extreme_datapoint_removal: null
+  normalize_psd: "Yes"
+
+feature_extraction:
+  method: "welch"
+  features:
+    per_channel_across_bands: ["none"]
+    per_channel_per_band: ["band_power"]
+  show_intermediate_results: "No"
+  show_intermediate_counts: "No"
+  output_format: "ml"
+
+feature_transformation:
+  transformations: "Standard scaler"
+  # StandardScaler specific configuration
+  standard_scaler_with_mean: true    # Center data with mean (remove mean)
+  standard_scaler_with_std: true     # Scale to unit standard deviation
+  synthetic: "None"
+
+data_leakage_prevention:
+  strategy: "1 test/1 train split with transforms applied to training set only"
+  single_split_method: "Manually select test subjects and provide full paths"
+  test_subjects_count: 2
+  test_subjects_paths:
+    - "/data/control/sub-003_eeg.set"
+    - "/data/patient/sub-006_eeg.set"
+
+pyspark:
+  master: "6"
+  driver_memory: "6"
+  executor_memory: "6"
+  executor_cores: "2"
+  shuffle_partitions: "8"
+
+ray:
+  models:
+    - "Random Forest"
+    - "XGBoost"
+    - "MLP (Neural Network)"
+  num_trials: "10"
+  max_concurrent: "2"
+  metric: "accuracy"
+  mode: "max"
+  cv_folds: "5"
+  random_state: "42"
