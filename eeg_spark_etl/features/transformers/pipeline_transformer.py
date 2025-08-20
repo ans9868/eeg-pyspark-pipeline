@@ -115,28 +115,50 @@ class TrainTestSplitManager:
         print(f"📊 Manual split: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
     
     def _parse_automatic_split(self, data_leakage_config: Dict[str, Any]):
-        """Parse automatic test subject selection."""
-        test_subjects_count = data_leakage_config.get('test_subjects_count', 0)
+        """Parse automatic test subject selection using explicit paths from config."""
+        # Check if test_subjects_paths is available (from config-maker automatic selection)
+        test_subjects_paths = data_leakage_config.get('test_subjects_paths', [])
         
-        if test_subjects_count <= 0:
-            print("⚠️  Invalid test subjects count, defaulting to no split")
-            return
-        
-        if test_subjects_count >= len(self.all_subjects):
-            print(f"⚠️  Test count ({test_subjects_count}) >= total subjects ({len(self.all_subjects)})")
-            print("   Defaulting to no split")
-            return
-        
-        # Randomly select test subjects
-        all_subjects_list = list(self.all_subjects)
-        random.seed(42)  # For reproducibility
-        test_subjects_list = random.sample(all_subjects_list, test_subjects_count)
-        
-        self.test_subjects = set(test_subjects_list)
-        self.train_subjects = self.all_subjects - self.test_subjects
-        
-        print(f"📊 Automatic split: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
-        print(f"   Test subjects: {sorted(self.test_subjects)}")
+        if test_subjects_paths:
+            # Use the explicitly selected test subjects from config
+            print(f"📊 Using explicit test subjects from config: {len(test_subjects_paths)} subjects")
+            
+            # Extract subject IDs from test paths
+            for path in test_subjects_paths:
+                subject_id = self._extract_subject_id(path)
+                self.test_subjects.add(subject_id)
+            
+            # All other subjects are train
+            self.train_subjects = self.all_subjects - self.test_subjects
+            
+            print(f"📊 Explicit split: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
+            print(f"   Test subjects: {sorted(self.test_subjects)}")
+            
+        else:
+            # Fallback to old automatic logic if no explicit paths (for backward compatibility)
+            print("⚠️  No explicit test subjects paths provided - using fallback automatic split")
+            test_subjects_count = data_leakage_config.get('test_subjects_count', 0)
+            
+            if test_subjects_count <= 0:
+                print("⚠️  Invalid test subjects count, defaulting to no split")
+                return
+            
+            if test_subjects_count >= len(self.all_subjects):
+                print(f"⚠️  Test count ({test_subjects_count}) >= total subjects ({len(self.all_subjects)})")
+                print("   Defaulting to no split")
+                return
+            
+            # Randomly select test subjects
+            all_subjects_list = list(self.all_subjects)
+            random.seed(42)  # For reproducibility
+            test_subjects_list = random.sample(all_subjects_list, test_subjects_count)
+            
+            self.test_subjects = set(test_subjects_list)
+            self.train_subjects = self.all_subjects - self.test_subjects
+            
+            print(f"📊 Fallback automatic split: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
+            print(f"   Test subjects: {sorted(self.test_subjects)}")
+            print("   ⚠️  Note: Using fallback logic - consider updating config with explicit test subjects")
     
     def get_train_subjects(self) -> Set[str]:
         """Get set of train subject IDs."""
