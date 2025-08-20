@@ -10,9 +10,9 @@ from .base_transformer import BaseTransformer
 from .dummy_transformer import DummyTransformer
 from .minmax_transformer import MinMaxTransformer
 from .pca_transformer import PCATransformer
-from .ica_transformer import ICATransformer
 from .zscore_transformer import ZScoreTransformer
-from .spca_transformer import SPCATransformer
+from .standard_scaler_transformer import StandardScalerTransformer
+from .log1p_transformer import Log1pTransformer
 from ...utils import extract_subject_id
 
 
@@ -248,27 +248,27 @@ class FeaturePipeline(BaseTransformer):
             transformer.set_split_manager(self.split_manager)
             self.transformers.append(transformer)
         
+        if 'Standard scaler' in transformations:
+            print("   📊 Adding StandardScalerTransformer")
+            transformer = StandardScalerTransformer(self.config)
+            transformer.set_split_manager(self.split_manager)
+            self.transformers.append(transformer)
+        
+        if 'Log transform (log1p)' in transformations:
+            print("   📈 Adding Log1pTransformer")
+            transformer = Log1pTransformer(self.config)
+            transformer.set_split_manager(self.split_manager)
+            self.transformers.append(transformer)
+        
         if 'PCA (retain 95% variance)' in transformations or 'PCA (manual count)' in transformations:
             print("   🔍 Adding PCATransformer")
             transformer = PCATransformer(self.config)
             transformer.set_split_manager(self.split_manager)
             self.transformers.append(transformer)
         
-        if 'ICA (retain 95% variance)' in transformations or 'ICA (manual count)' in transformations:
-            print("   🧠 Adding ICATransformer")
-            transformer = ICATransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
-        if 'SPCA (manual count)' in transformations:
-            print("   🎯 Adding SPCATransformer")
-            transformer = SPCATransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
         if not self.transformers:
             print(f"⚠️  Unknown transformation: {transformations}")
-            print("   Available transformations: 'Dummy (+1)', 'MinMax scaler', 'Z-score standardization', 'PCA (retain 95% variance)', 'PCA (manual count)', 'ICA (retain 95% variance)', 'ICA (manual count)', 'SPCA (manual count)'")
+            print("   Available transformations: 'Dummy (+1)', 'MinMax scaler', 'Z-score standardization', 'Standard scaler', 'Log transform (log1p)', 'PCA (retain 95% variance)', 'PCA (manual count)'")
             raise ValueError(f"Unknown transformation: {transformations}")
     
     def fit(self, train_df: DataFrame) -> 'FeaturePipeline':

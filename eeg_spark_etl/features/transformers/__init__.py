@@ -6,9 +6,9 @@ from .base_transformer import BaseTransformer
 from .dummy_transformer import DummyTransformer
 from .minmax_transformer import MinMaxTransformer
 from .pca_transformer import PCATransformer
-from .ica_transformer import ICATransformer
 from .zscore_transformer import ZScoreTransformer
-from .spca_transformer import SPCATransformer
+from .standard_scaler_transformer import StandardScalerTransformer
+from .log1p_transformer import Log1pTransformer
 from .pipeline_transformer import FeaturePipeline
 
 __all__ = [
@@ -16,8 +16,8 @@ __all__ = [
     'DummyTransformer',
     'MinMaxTransformer',
     'PCATransformer',
-    'ICATransformer',
     'ZScoreTransformer',
-    'SPCATransformer',
+    'StandardScalerTransformer',
+    'Log1pTransformer',
     'FeaturePipeline'
 ]

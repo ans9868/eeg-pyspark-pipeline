@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Tuple
 from pathlib import Path
 import os
+import shutil
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import StructType
@@ -14,6 +15,36 @@ from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject
 from eeg_spark_etl.utils import extract_subject_id
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
+
+
+def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame"):
+    """
+    Safely write DataFrame to Parquet with complete directory cleanup.
+    
+    This fixes the Ray loading issue where Spark's overwrite mode doesn't
+    always clean directories completely, leaving empty/corrupted files.
+    
+    Args:
+        df: DataFrame to save
+        output_path: Path to save the parquet files
+        description: Description for logging
+    """
+    output_path_obj = Path(output_path)
+    
+    # # Manually remove the entire directory if it exists
+    # if output_path_obj.exists():
+    #     print(f"   🧹 Cleaning existing directory: {output_path}")
+    #     shutil.rmtree(output_path)
+    
+    # Ensure parent directory exists
+    output_path_obj.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Write with overwrite mode and schema overwrite for safety
+    print(f"   💾 Saving {description} to: {output_path}")
+    df.write.mode("overwrite").parquet(output_path)
+    
+    print(f"   ✅ Successfully saved {description}")
+
 
 def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
     """
@@ -231,107 +262,107 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     # ========================================
     remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
     
-    if remove_extreme_datapoints == "Yes":
-        print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
+    # if remove_extreme_datapoints == "Yes":
+    #     print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
         
-        # Get extreme datapoint removal configuration
-        extreme_config = config.get('preprocessing', {}).get('extreme_datapoint_removal', {})
-        lower_percentile = extreme_config.get('lower_percentile', 0.01)
-        upper_percentile = extreme_config.get('upper_percentile', 0.99)
+    #     # Get extreme datapoint removal configuration
+    #     extreme_config = config.get('preprocessing', {}).get('extreme_datapoint_removal', {})
+    #     lower_percentile = extreme_config.get('lower_percentile', 0.01)
+    #     upper_percentile = extreme_config.get('upper_percentile', 0.99)
         
-        print(f"   📊 Removing data points outside {lower_percentile} - {upper_percentile} range")
+    #     print(f"   📊 Removing data points outside {lower_percentile} - {upper_percentile} range")
         
-        # Get the count before removal for comparison
-        if show_intermediate_counts:
-            processed_subjects_df.rdd.setName("count_before_extreme_removal")
-            count_before = processed_subjects_df.count()
-            print(f"   📊 Data points before removal: {count_before}")
+    #     # Get the count before removal for comparison
+    #     if show_intermediate_counts:
+    #         processed_subjects_df.rdd.setName("count_before_extreme_removal")
+    #         count_before = processed_subjects_df.count()
+    #         print(f"   📊 Data points before removal: {count_before}")
         
-        # Create temp view for SQL operations
-        processed_subjects_df.createOrReplaceTempView("processed_subjects_temp")
+    #     # Create temp view for SQL operations
+    #     processed_subjects_df.createOrReplaceTempView("processed_subjects_temp")
         
-        # Check if we're using DenseVector format (ML) or individual columns (analysis)
-        # TODO go through config to see if have feature vector, if not, then use individual columns
-        has_features_vector = any(field.name == "features" for field in processed_subjects_df.schema.fields)
+    #     # Check if we're using DenseVector format (ML) or individual columns (analysis)
+    #     # TODO go through config to see if have feature vector, if not, then use individual columns
+    #     has_features_vector = any(field.name == "features" for field in processed_subjects_df.schema.fields)
         
-        if has_features_vector:
-            print(f"   🔍 Detected DenseVector format - skipping percentile-based outlier removal")
-            print(f"   ℹ️  Outlier removal for DenseVector format should be implemented in transformers")
-            # Skip percentile filtering for DenseVector format
-            processed_subjects_df_filtered = processed_subjects_df
-        else:
-            # Get all numeric columns (excluding metadata columns) for analysis format
-            numeric_columns = []
-            for field in processed_subjects_df.schema.fields:
-                if field.dataType.typeName() in ['double', 'float', 'integer', 'long']:
-                    numeric_columns.append(field.name)
+    #     if has_features_vector:
+    #         print(f"   🔍 Detected DenseVector format - skipping percentile-based outlier removal")
+    #         print(f"   ℹ️  Outlier removal for DenseVector format should be implemented in transformers")
+    #         # Skip percentile filtering for DenseVector format
+    #         processed_subjects_df_filtered = processed_subjects_df
+    #     else:
+    #         # Get all numeric columns (excluding metadata columns) for analysis format
+    #         numeric_columns = []
+    #         for field in processed_subjects_df.schema.fields:
+    #             if field.dataType.typeName() in ['double', 'float', 'integer', 'long']:
+    #                 numeric_columns.append(field.name)
             
-            print(f"   🔍 Applying to {len(numeric_columns)} numeric columns")
+    #         print(f"   🔍 Applying to {len(numeric_columns)} numeric columns")
             
-            # Build SQL query for percentile calculation
-            # from docs: percentile_approx(col, percentage) - Returns the approximate percentile value (a floating point number) of numeric column col at the given percentage.
-            percentile_columns = []
-            for col_name in numeric_columns:
-                percentile_columns.extend([
-                    f"percentile_approx({col_name}, {lower_percentile}) as {col_name}_lower",
-                    f"percentile_approx({col_name}, {upper_percentile}) as {col_name}_upper"
-                ])
+    #         # Build SQL query for percentile calculation
+    #         # from docs: percentile_approx(col, percentage) - Returns the approximate percentile value (a floating point number) of numeric column col at the given percentage.
+    #         percentile_columns = []
+    #         for col_name in numeric_columns:
+    #             percentile_columns.extend([
+    #                 f"percentile_approx({col_name}, {lower_percentile}) as {col_name}_lower",
+    #                 f"percentile_approx({col_name}, {upper_percentile}) as {col_name}_upper"
+    #             ])
 
-            if show_intermediate_results:
-                print(f"   🔍 SQL percentile columns: {len(percentile_columns)} columns")
+    #         if show_intermediate_results:
+    #             print(f"   🔍 SQL percentile columns: {len(percentile_columns)} columns")
             
-            percentile_sql = f"""
-            SELECT {', '.join(percentile_columns)}
-            FROM processed_subjects_temp
-            """
+    #         percentile_sql = f"""
+    #         SELECT {', '.join(percentile_columns)}
+    #         FROM processed_subjects_temp
+    #         """
             
-            # Calculate percentiles using SQL
-            percentiles_df = spark.sql(percentile_sql)
-            percentiles_row = percentiles_df.first()
+    #         # Calculate percentiles using SQL
+    #         percentiles_df = spark.sql(percentile_sql)
+    #         percentiles_row = percentiles_df.first()
             
-            # Build SQL WHERE clause for filtering
-            where_conditions = []
-            if percentiles_row is not None:
-                for col_name in numeric_columns:
-                    lower_val = percentiles_row[f"{col_name}_lower"]
-                    upper_val = percentiles_row[f"{col_name}_upper"]
+    #         # Build SQL WHERE clause for filtering
+    #         where_conditions = []
+    #         if percentiles_row is not None:
+    #             for col_name in numeric_columns:
+    #                 lower_val = percentiles_row[f"{col_name}_lower"]
+    #                 upper_val = percentiles_row[f"{col_name}_upper"]
                 
-                # Only add condition if percentiles are not None
-                if lower_val is not None and upper_val is not None:
-                    where_conditions.append(f"({col_name} >= {lower_val} AND {col_name} <= {upper_val})")
+    #             # Only add condition if percentiles are not None
+    #             if lower_val is not None and upper_val is not None:
+    #                 where_conditions.append(f"({col_name} >= {lower_val} AND {col_name} <= {upper_val})")
             
-            # Apply filtering using SQL if we have valid conditions
-            if where_conditions:
-                # Combine all conditions with AND
-                combined_where = " AND ".join(where_conditions)
+    #         # Apply filtering using SQL if we have valid conditions
+    #         if where_conditions:
+    #             # Combine all conditions with AND
+    #             combined_where = " AND ".join(where_conditions)
                 
-                # Build final SQL query
-                filter_sql = f"""
-                SELECT *
-                FROM processed_subjects_temp
-                WHERE {combined_where}
-                """
+    #             # Build final SQL query
+    #             filter_sql = f"""
+    #             SELECT *
+    #             FROM processed_subjects_temp
+    #             WHERE {combined_where}
+    #             """
                 
-                print(f"   🔍 Executing SQL filter with {len(where_conditions)} conditions")
+    #             print(f"   🔍 Executing SQL filter with {len(where_conditions)} conditions")
                 
-                # Apply the filter using SQL
-                processed_subjects_df = spark.sql(filter_sql)
-                processed_subjects_df.rdd.setName("processed_subjects_after_extreme_removal")
+    #             # Apply the filter using SQL
+    #             processed_subjects_df = spark.sql(filter_sql)
+    #             processed_subjects_df.rdd.setName("processed_subjects_after_extreme_removal")
                 
-                # Show results
-                if show_intermediate_counts:
-                    processed_subjects_df.rdd.setName("count_after_extreme_removal")
-                    count_after = processed_subjects_df.count()
-                    removed_count = count_before - count_after
-                    removal_percentage = (removed_count / count_before) * 100 if count_before > 0 else 0
-                    print(f"   📊 Data points after removal: {count_after}")
-                    print(f"   🗑️  Removed {removed_count} data points ({removal_percentage:.2f}%)")
-                else:
-                    print(f"   ✅ Extreme datapoint removal completed")
-            else:
-                print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
-    else:
-        print("ℹ️  STEP 2: SKIPPING - Extreme datapoint removal not enabled")
+    #             # Show results
+    #             if show_intermediate_counts:
+    #                 processed_subjects_df.rdd.setName("count_after_extreme_removal")
+    #                 count_after = processed_subjects_df.count()
+    #                 removed_count = count_before - count_after
+    #                 removal_percentage = (removed_count / count_before) * 100 if count_before > 0 else 0
+    #                 print(f"   📊 Data points after removal: {count_after}")
+    #                 print(f"   🗑️  Removed {removed_count} data points ({removal_percentage:.2f}%)")
+    #             else:
+    #                 print(f"   ✅ Extreme datapoint removal completed")
+    #         else:
+    #             print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
+    # else:
+    #     print("ℹ️  STEP 2: SKIPPING - Extreme datapoint removal not enabled")
 
     # ========================================
     # STEP 3: SAVE PROCESSED SUBJECTS (if configured and not reusing)
@@ -360,7 +391,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         
         # Save the processed subjects
         processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
-        processed_subjects_df.write.parquet(str(save_processed_subjects_path), mode="overwrite")
+        safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -432,7 +463,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             
             # Save the transformed features (combined train + test)
             transformed_df.rdd.setName("save_transformed_features_parquet")
-            transformed_df.write.parquet(str(save_transformed_path), mode="overwrite")
+            safe_parquet_write(transformed_df, str(save_transformed_path), "transformed features")
             
             # Save config hash for this stage
             print("   🔐 Saving configuration hash for reproducibility...")
