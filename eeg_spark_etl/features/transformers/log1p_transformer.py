@@ -143,10 +143,12 @@ class Log1pTransformer(BaseTransformer):
                 # Convert DenseVector to numpy array
                 array = vector.toArray()
                 
-                # Apply log1p transformation
-                # log1p is numerically stable and handles x >= -1
-                # For EEG band-power features, values should typically be >= 0
-                transformed_array = np.log1p(array)
+                # Apply log1p transformation with proper handling of negative values
+                # For negative values, we'll use log(1 + |x|) to avoid NaN
+                # This preserves the sign information while making log1p work
+                transformed_array = np.where(array >= 0, 
+                                           np.log1p(array), 
+                                           -np.log1p(-array))
                 
                 # Convert back to DenseVector
                 return Vectors.dense(transformed_array)

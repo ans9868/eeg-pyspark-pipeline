@@ -107,20 +107,31 @@ class DummyTransformer(BaseTransformer):
                 return Vectors.dense(modified_array)
             return vector
         
-        # Apply transformation only to train subjects, leave test subjects unchanged
-        # Use split manager's train subjects for consistency
-        train_subjects = self.split_manager.get_train_subjects() if self.split_manager else set()
-        
-        transformed_df = df.withColumn(
-            "features",
-            when(col("SubjectID").isin(list(train_subjects)), 
-                 add_one_to_vector(col("features")))
-            .otherwise(col("features"))  # Keep original vector for test subjects
-        )
-        
-        # Count how many subjects were transformed vs unchanged
-        train_count = transformed_df.filter(col("SubjectID").isin(list(train_subjects))).count()
-        test_count = transformed_df.filter(~col("SubjectID").isin(list(train_subjects))).count()
+        # Apply transformation based on split manager availability
+        if self.split_manager is not None:
+            train_subjects = self.split_manager.get_train_subjects()
+            if train_subjects:
+                # Apply transformation only to train subjects, leave test subjects unchanged
+                transformed_df = df.withColumn(
+                    "features",
+                    when(col("SubjectID").isin(list(train_subjects)), 
+                         add_one_to_vector(col("features")))
+                    .otherwise(col("features"))  # Keep original vector for test subjects
+                )
+                
+                # Count how many subjects were transformed vs unchanged
+                train_count = transformed_df.filter(col("SubjectID").isin(list(train_subjects))).count()
+                test_count = transformed_df.filter(~col("SubjectID").isin(list(train_subjects))).count()
+            else:
+                # No train subjects defined - apply to all data (for "Transform all data together" strategy)
+                transformed_df = df.withColumn("features", add_one_to_vector(col("features")))
+                train_count = transformed_df.count()
+                test_count = 0
+        else:
+            # No split manager - apply to all data
+            transformed_df = df.withColumn("features", add_one_to_vector(col("features")))
+            train_count = transformed_df.count()
+            test_count = 0
         
         print(f"✅ DummyTransformer applied (+1) to DenseVector features")
         print(f"   📊 Train subjects (with +1): {train_count} samples")

@@ -8,9 +8,9 @@ from typing import Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, udf
 from pyspark.sql.types import DoubleType, ArrayType
-from pyspark.ml.feature import PCA, VectorAssembler, StandardScaler
-from pyspark.ml.functions import vector_to_array
+from pyspark.ml.feature import PCA, StandardScaler
 from pyspark.ml import Pipeline
+from pyspark.ml.linalg import VectorUDT
 
 from .base_transformer import BaseTransformer
 
@@ -32,7 +32,6 @@ class PCATransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.feature_cols = None
         self.pca_model = None
         self.scaler_model: Optional[PipelineModel] = None
         self.pipeline_model: Optional[PipelineModel] = None
@@ -83,23 +82,22 @@ class PCATransformer(BaseTransformer):
         Returns:
             Self for method chaining
         """
-        # Identify feature columns (exclude metadata columns)
-        self.feature_cols = self.get_feature_columns(train_df)
+        # Validate that features column exists and is DenseVector
+        if "features" not in train_df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        print(f"🔧 PCATransformer: Fitting PCA on {len(self.feature_cols)} feature columns")
+        # Check if features column is VectorUDT type
+        features_schema = train_df.schema["features"]
+        if not isinstance(features_schema.dataType, VectorUDT):
+            raise ValueError("❌ Expected 'features' column to be VectorUDT type")
+        
+        print(f"🔧 PCATransformer: Fitting PCA on DenseVector features")
         print(f"   Mode: {self.pca_mode}")
         
         if self.pca_mode == 'variance':
             print(f"   Target variance: {self.variance_retained:.1%}")
         else:
             print(f"   Components: {self.n_components}")
-        
-        # Create vector assembler for features
-        vector_assembler = VectorAssembler(
-            inputCols=self.feature_cols,
-            outputCol="features",
-            handleInvalid="skip"
-        )
         
         # Create standard scaler (PCA works better with standardized data)
         scaler = StandardScaler(
@@ -109,12 +107,16 @@ class PCATransformer(BaseTransformer):
             withMean=True
         )
         
+        # Get feature dimension from first row
+        sample_features = train_df.select("features").first()[0]
+        feature_dim = len(sample_features.toArray())
+        
         # Determine number of components for PCA
         if self.pca_mode == 'variance':
             # For variance mode, we'll use max possible components and then select
-            k = min(len(self.feature_cols), train_df.count())
+            k = min(feature_dim, train_df.count())
         else:
-            k = min(self.n_components, len(self.feature_cols), train_df.count())
+            k = min(self.n_components, feature_dim, train_df.count())
         
         # Create PCA
         pca = PCA(
@@ -124,7 +126,7 @@ class PCATransformer(BaseTransformer):
         )
         
         # Create pipeline
-        pipeline = Pipeline(stages=[vector_assembler, scaler, pca])
+        pipeline = Pipeline(stages=[scaler, pca])
         
         # Fit pipeline
         self.pipeline_model = pipeline.fit(train_df)
@@ -158,7 +160,7 @@ class PCATransformer(BaseTransformer):
                     outputCol="pca_features",
                     k=self.n_components
                 )
-                pipeline = Pipeline(stages=[vector_assembler, scaler, pca])
+                pipeline = Pipeline(stages=[scaler, pca])
                 self.pipeline_model = pipeline.fit(train_df)
                 self.pca_model = self.pipeline_model.stages[-1]
         
@@ -183,37 +185,20 @@ class PCATransformer(BaseTransformer):
         if self.pipeline_model is None:
             raise ValueError("PCA pipeline model not available")
         
+        if "features" not in df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
+        
+        print(f"🔄 Applying PCA transformation to DenseVector features...")
+        
         # Apply PCA transformation
         transformed_df = self.pipeline_model.transform(df)
         
-        # Convert PCA features back to individual columns
-        @udf(returnType=ArrayType(DoubleType()))
-        def vector_to_list(vector):
-            """Convert vector to list of doubles."""
-            if vector is not None:
-                return vector.toArray().tolist()
-            return None
+        # Rename pca_features to features and drop intermediate columns
+        final_df = transformed_df.drop("features", "scaled_features").withColumnRenamed("pca_features", "features")
         
-        # Extract PCA features as individual columns
-        pca_df = transformed_df.select(
-            "SubjectID", "EpochID", "label",
-            vector_to_list(col("pca_features")).alias("pca_features_list")
-        )
+        print(f"✅ PCATransformer applied - reduced to {self.n_components} components")
         
-        # Create individual PCA component columns
-        for i in range(self.n_components):
-            pca_df = pca_df.withColumn(
-                f"PC{i+1}",
-                col("pca_features_list")[i]
-            )
-        
-        # Drop the list column and keep only individual components
-        final_columns = ["SubjectID", "EpochID", "label"] + [f"PC{i+1}" for i in range(self.n_components)]
-        result_df = pca_df.select(*final_columns)
-        
-        print(f"✅ PCATransformer applied - reduced from {len(self.feature_cols)} to {self.n_components} components")
-        
-        return result_df
+        return final_df
     
     def validate_config(self) -> bool:
         """
