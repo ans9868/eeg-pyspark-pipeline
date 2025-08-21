@@ -219,3 +219,17 @@ class PCATransformer(BaseTransformer):
             return False
             
         return True
+    
+    def get_transformer_type(self) -> str:
+        """Get transformer type for pipeline ordering validation."""
+        return 'dimensionality_reduction'
+    
+    def get_output_dimension(self) -> Optional[int]:
+        """Get the output feature dimension after PCA transformation."""
+        if self.is_fitted and self.n_components is not None:
+            return self.n_components
+        return None
+    
+    def get_input_dimension(self) -> Optional[int]:
+        """Get the input feature dimension PCA expects (flexible)."""
+        return None  # PCA can handle any input dimension

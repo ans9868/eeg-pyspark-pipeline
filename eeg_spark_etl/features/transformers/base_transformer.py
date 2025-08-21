@@ -108,4 +108,72 @@ class BaseTransformer:
         """
         return True
     
+    def get_feature_dimension(self, df: DataFrame) -> int:
+        """
+        Get the dimension of the features vector in the DataFrame.
+        
+        Args:
+            df: DataFrame with 'features' column
+            
+        Returns:
+            Number of features in the vector
+        """
+        if "features" not in df.columns:
+            raise ValueError("❌ Expected 'features' column not found in DataFrame")
+        
+        # Get a sample row to determine feature dimension
+        sample_row = df.select("features").first()
+        if sample_row is None:
+            raise ValueError("❌ DataFrame is empty")
+        
+        features_vector = sample_row["features"]
+        if hasattr(features_vector, 'size'):
+            return features_vector.size
+        elif hasattr(features_vector, '__len__'):
+            return len(features_vector)
+        else:
+            raise ValueError("❌ Cannot determine feature dimension from features vector")
+    
+    def log_feature_dimension(self, df: DataFrame, stage: str = ""):
+        """
+        Log the current feature dimension for debugging.
+        
+        Args:
+            df: DataFrame to check
+            stage: Description of the current stage
+        """
+        try:
+            dim = self.get_feature_dimension(df)
+            stage_info = f" ({stage})" if stage else ""
+            print(f"   📊 Feature dimension{stage_info}: {dim}")
+        except Exception as e:
+            print(f"   ⚠️  Could not determine feature dimension{stage_info}: {e}")
+    
+    def get_transformer_type(self) -> str:
+        """
+        Get the type of this transformer for pipeline ordering validation.
+        
+        Returns:
+            String indicating transformer type: 'dimensionality_reduction', 'scaling', 'other'
+        """
+        return 'other'  # Default implementation
+    
+    def get_output_dimension(self) -> Optional[int]:
+        """
+        Get the output feature dimension after this transformer is applied.
+        
+        Returns:
+            Number of features in output, or None if not fitted or dimension-preserving
+        """
+        return None  # Default: dimension-preserving transformers return None
+    
+    def get_input_dimension(self) -> Optional[int]:
+        """
+        Get the input feature dimension this transformer expects.
+        
+        Returns:
+            Number of features expected in input, or None if flexible
+        """
+        return None  # Default: flexible input dimension
+    
 

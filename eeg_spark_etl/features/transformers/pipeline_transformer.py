@@ -290,6 +290,150 @@ class FeaturePipeline(BaseTransformer):
             raise ValueError(f"No valid transformations found: {transformations}")
         
         print(f"✅ Pipeline built with {len(self.transformers)} transformers")
+        
+        # Validate pipeline order
+        self._validate_pipeline_order()
+    
+    def _validate_pipeline_order(self):
+        """Validate that transformers are in a reasonable order."""
+        if len(self.transformers) < 2:
+            return
+        
+        print("🔍 Validating pipeline order...")
+        
+        for i in range(len(self.transformers) - 1):
+            current_type = self.transformers[i].get_transformer_type()
+            next_type = self.transformers[i + 1].get_transformer_type()
+            
+            # Warn if scaling comes before dimensionality reduction
+            if current_type == 'scaling' and next_type == 'dimensionality_reduction':
+                print(f"   ⚠️  Warning: {self.transformers[i].__class__.__name__} (scaling) comes before {self.transformers[i+1].__class__.__name__} (dimensionality reduction)")
+                print(f"      💡 Consider reordering: dimensionality reduction should typically come before scaling")
+            
+            # Warn if multiple dimensionality reduction methods are used
+            if current_type == 'dimensionality_reduction' and next_type == 'dimensionality_reduction':
+                print(f"   ⚠️  Warning: Multiple dimensionality reduction methods in sequence")
+                print(f"      💡 {self.transformers[i].__class__.__name__} followed by {self.transformers[i+1].__class__.__name__}")
+        
+        print("✅ Pipeline order validation completed")
+    
+    def validate_pipeline_dimensions(self, sample_df: DataFrame) -> bool:
+        """
+        Pre-validate the pipeline by checking dimension compatibility.
+        
+        Args:
+            sample_df: Sample DataFrame to test dimension flow
+            
+        Returns:
+            True if pipeline is valid, raises exception otherwise
+        """
+        print("🔍 Validating pipeline dimension flow...")
+        
+        current_df = sample_df
+        current_dim = self.transformers[0].get_feature_dimension(current_df) if self.transformers else None
+        
+        for i, transformer in enumerate(self.transformers):
+            print(f"   [{i+1}/{len(self.transformers)}] {transformer.__class__.__name__}")
+            
+            # Check input dimension compatibility
+            input_dim = transformer.get_input_dimension()
+            if input_dim is not None and current_dim != input_dim:
+                raise ValueError(
+                    f"❌ Dimension mismatch: {transformer.__class__.__name__} expects {input_dim} features, "
+                    f"but previous transformer output {current_dim} features"
+                )
+            
+            # For dimensionality reduction transformers, we can predict output dimension
+            if transformer.get_transformer_type() == 'dimensionality_reduction':
+                if hasattr(transformer, 'n_components') and transformer.n_components is not None:
+                    print(f"      📊 Will reduce from {current_dim} to {transformer.n_components} features")
+                    current_dim = transformer.n_components
+                elif hasattr(transformer, 'k') and transformer.k is not None:
+                    print(f"      📊 Will reduce from {current_dim} to {transformer.k} features")
+                    current_dim = transformer.k
+                else:
+                    print(f"      📊 Will reduce dimensions (exact number to be determined during fitting)")
+            else:
+                print(f"      📊 Will preserve {current_dim} features")
+        
+        print("✅ Pipeline dimension validation completed")
+        return True
+    
+    def fit_with_caching(self, train_df: DataFrame, cache_dimensionality_reduction: bool = True) -> 'FeaturePipeline':
+        """
+        Fit the pipeline with optional caching for dimensionality reduction transformers.
+        
+        Args:
+            train_df: Training DataFrame
+            cache_dimensionality_reduction: Whether to cache data after dimensionality reduction
+            
+        Returns:
+            Self for method chaining
+        """
+        if not self.transformers:
+            print("ℹ️  No transformers in pipeline - skipping fit")
+            self.is_fitted = True
+            return self
+    
+    def cleanup_cache(self):
+        """Clean up cached DataFrames to free memory."""
+        if hasattr(self, 'cached_data') and self.cached_data:
+            print("🧹 Cleaning up cached DataFrames...")
+            for name, df in self.cached_data.items():
+                try:
+                    df.unpersist()
+                    print(f"   ✅ Unpersisted {name}")
+                except Exception as e:
+                    print(f"   ⚠️  Could not unpersist {name}: {e}")
+            self.cached_data = {}
+            print("✅ Cache cleanup completed")
+        
+        # Fit each transformer in sequence on progressively transformed data
+        current_df = train_df
+        cached_data = {}  # Store cached DataFrames
+        
+        for i, transformer in enumerate(self.transformers):
+            print(f"   [{i+1}/{len(self.transformers)}] Fitting {transformer.__class__.__name__}")
+            
+            # Log feature dimension before fitting
+            transformer.log_feature_dimension(current_df, f"before {transformer.__class__.__name__}")
+            
+            try:
+                transformer.fit(current_df)
+                print(f"      ✅ {transformer.__class__.__name__} fitted successfully")
+                
+                # Log output dimension after fitting
+                output_dim = transformer.get_output_dimension()
+                if output_dim is not None:
+                    print(f"      📊 Output dimension will be: {output_dim}")
+                
+            except Exception as e:
+                print(f"      ❌ Error fitting {transformer.__class__.__name__}: {e}")
+                raise
+            
+            # Transform the data for the next transformer to fit on
+            if i < len(self.transformers) - 1:  # Don't transform after the last transformer
+                try:
+                    current_df = transformer.transform(current_df)
+                    transformer.log_feature_dimension(current_df, f"after {transformer.__class__.__name__}")
+                    print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
+                    
+                    # Cache data after dimensionality reduction if enabled
+                    if (cache_dimensionality_reduction and 
+                        transformer.get_transformer_type() == 'dimensionality_reduction'):
+                        print(f"      💾 Caching data after {transformer.__class__.__name__}")
+                        current_df = current_df.cache()
+                        cached_data[f"after_{transformer.__class__.__name__}"] = current_df
+                    
+                except Exception as e:
+                    print(f"      ❌ Error transforming with {transformer.__class__.__name__}: {e}")
+                    raise
+        
+        self.is_fitted = True
+        self.cached_data = cached_data
+        print("✅ All transformers fitted successfully with caching")
+        
+        return self
     
     def _add_transformer(self, transformer_type: str, transformation_name: str, transformation_config: dict):
         """Add a transformer to the pipeline based on type."""
@@ -357,10 +501,64 @@ class FeaturePipeline(BaseTransformer):
         
         print(f"🔧 Fitting {len(self.transformers)} transformers...")
         
-        # Fit each transformer in sequence
+        # FIX: Sequential Progressive Fitting
+        # This loop ensures each transformer is fitted on the data it will actually receive,
+        # preventing dimension mismatch errors like "expected 76 features, got 15".
+        #
+        # Example flow for PCA → MinMax:
+        # 1. current_df = 76 features (original)
+        # 2. PCA.fit(76) → learns 76→15 mapping
+        # 3. current_df = PCA.transform(76) → 15 features
+        # 4. MinMax.fit(15) → learns 15→15 mapping 
+        # 5. No more transformers, done!
+        #
+        # Without this fix: MinMax would fit on 76 features but receive 15 → ERROR!
+        current_df = train_df
         for i, transformer in enumerate(self.transformers):
             print(f"   [{i+1}/{len(self.transformers)}] Fitting {transformer.__class__.__name__}")
-            transformer.fit(train_df)
+            
+            # Log feature dimension before fitting
+            transformer.log_feature_dimension(current_df, f"before {transformer.__class__.__name__}")
+            
+            # Validate input dimension if transformer specifies it
+            input_dim = transformer.get_input_dimension()
+            if input_dim is not None:
+                current_dim = transformer.get_feature_dimension(current_df)
+                if current_dim != input_dim:
+                    print(f"      ⚠️  Warning: Expected {input_dim} features, got {current_dim}")
+            
+            try:
+                transformer.fit(current_df)
+                print(f"      ✅ {transformer.__class__.__name__} fitted successfully")
+                
+                # Log output dimension after fitting
+                output_dim = transformer.get_output_dimension()
+                if output_dim is not None:
+                    print(f"      📊 Output dimension will be: {output_dim}")
+                
+            except Exception as e:
+                print(f"      ❌ Error fitting {transformer.__class__.__name__}: {e}")
+                print(f"      💡 This might be due to feature dimension mismatch in the pipeline")
+                raise
+            
+            # Transform the data for the next transformer to fit on
+            if i < len(self.transformers) - 1:  # Don't transform after the last transformer
+                try:
+                    current_df = transformer.transform(current_df)
+                    transformer.log_feature_dimension(current_df, f"after {transformer.__class__.__name__}")
+                    print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
+                    
+                    # Validate that output dimension matches expected
+                    output_dim = transformer.get_output_dimension()
+                    if output_dim is not None:
+                        actual_dim = transformer.get_feature_dimension(current_df)
+                        if actual_dim != output_dim:
+                            print(f"      ⚠️  Warning: Expected {output_dim} features after transform, got {actual_dim}")
+                    
+                except Exception as e:
+                    print(f"      ❌ Error transforming with {transformer.__class__.__name__}: {e}")
+                    print(f"      💡 This might be due to feature dimension mismatch in the pipeline")
+                    raise
         
         self.is_fitted = True
         print("✅ All transformers fitted successfully")
@@ -390,7 +588,18 @@ class FeaturePipeline(BaseTransformer):
         transformed_df = df
         for i, transformer in enumerate(self.transformers):
             print(f"   [{i+1}/{len(self.transformers)}] Applying {transformer.__class__.__name__}")
-            transformed_df = transformer.transform(transformed_df)
+            
+            # Log feature dimension before transformation
+            transformer.log_feature_dimension(transformed_df, f"before {transformer.__class__.__name__}")
+            
+            try:
+                transformed_df = transformer.transform(transformed_df)
+                transformer.log_feature_dimension(transformed_df, f"after {transformer.__class__.__name__}")
+                print(f"      ✅ {transformer.__class__.__name__} applied successfully")
+            except Exception as e:
+                print(f"      ❌ Error applying {transformer.__class__.__name__}: {e}")
+                print(f"      💡 This might be due to feature dimension mismatch in the pipeline")
+                raise
         
         print("✅ Pipeline transformation completed")
         

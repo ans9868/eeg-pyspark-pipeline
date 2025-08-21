@@ -191,3 +191,17 @@ class Log1pTransformer(BaseTransformer):
             return False
         
         return True
+    
+    def get_transformer_type(self) -> str:
+        """Get transformer type for pipeline ordering validation."""
+        return 'scaling'
+    
+    def get_output_dimension(self) -> Optional[int]:
+        """Get the output feature dimension (same as input for scaling)."""
+        # For scaling transformers, output dimension equals input dimension
+        # Since scaling preserves dimensions, we return None to indicate "same as input"
+        return None
+    
+    def get_input_dimension(self) -> Optional[int]:
+        """Get the input feature dimension this scaler expects (flexible)."""
+        return None  # Scaling transformers can handle any input dimension

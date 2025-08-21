@@ -275,3 +275,37 @@ class SVDTransformer(BaseTransformer):
         logger.info(f"SVD model loaded from {path}")
         
         return self
+    
+    def validate_config(self) -> bool:
+        """
+        Validate the configuration for SVD transformer.
+        
+        Returns:
+            True if configuration is valid
+        """
+        # Check that transformation is enabled
+        transformation_config = self.config.get('feature_transformation', {})
+        transformations = transformation_config.get('transformations', 'None')
+        
+        if transformations == 'None':
+            return False
+            
+        # Check that it's the SVD transformation
+        if 'SVD (k components)' not in transformations:
+            return False
+            
+        return True
+    
+    def get_transformer_type(self) -> str:
+        """Get transformer type for pipeline ordering validation."""
+        return 'dimensionality_reduction'
+    
+    def get_output_dimension(self) -> Optional[int]:
+        """Get the output feature dimension after SVD transformation."""
+        if self.is_fitted and self.k is not None:
+            return self.k
+        return None
+    
+    def get_input_dimension(self) -> Optional[int]:
+        """Get the input feature dimension SVD expects (flexible)."""
+        return None  # SVD can handle any input dimension
