@@ -28,6 +28,11 @@ class BaseTransformer:
         # Standard columns to exclude from feature transformations
         # These are metadata columns that should not be transformed
         self.exclude_cols = ['SubjectID', 'EpochID', 'Group', 'label']
+        
+        # Standard vector column names for ML pipeline transformers
+        # These are used by transformers that convert features to vectors and back
+        self.features_vector_col = "features_vector"
+        self.scaled_features_col = "scaled_features"
     
     def set_split_manager(self, split_manager) -> None:
         """
@@ -102,3 +107,5 @@ class BaseTransformer:
             True if configuration is valid
         """
         return True
+    
+

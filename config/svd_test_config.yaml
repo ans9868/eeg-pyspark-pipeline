@@ -1,0 +1,33 @@
+# Minimal config for testing SVD transformer
+processing_type: "ML (Clustering)"
+data_input:
+  raw_data_path: "./data/sample"
+  processed_subjects_path: "./data/transformations1.2.0/processed_subjects"
+  reuse_processed: "No"
+  reuse_transformed: "No"
+  save_processed: "Yes"
+  save_transformed: "Yes"
+
+preprocessing:
+  extreme_datapoint_removal: null
+
+feature_extraction:
+  target_frequency: 128
+  bandpower_bands:
+    - [1, 4]
+    - [4, 8]
+    - [8, 13]
+    - [13, 30]
+  features_to_extract:
+    - bandpower
+    - mean
+    - std
+
+feature_transformation:
+  transformations: "SVD (k components)"
+  svd_components: 5
+  svd_compute_u: false
+
+execution:
+  spark_parallelism: 1
+  output_directory: "./data/transformations1.2.0"

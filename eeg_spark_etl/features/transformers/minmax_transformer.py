@@ -1,21 +1,25 @@
 """
-MinMax transformer that scales features to a specified range.
+MinMax transformer using PySpark ML MinMaxScaler.
 """
 
-from typing import Any, Dict, Set, List
+from typing import Any, Dict, List, Optional
 from pyspark.sql import DataFrame
-from pyspark.sql.functions import udf, col, min as _min, max as _max
-from pyspark.sql.types import DoubleType
+from pyspark.sql.functions import col
+from pyspark.ml.feature import MinMaxScaler
+from pyspark.ml.linalg import VectorUDT
 
 from .base_transformer import BaseTransformer
 
 
 class MinMaxTransformer(BaseTransformer):
     """
-    MinMax transformer that scales features to a specified range.
+    MinMax transformer using PySpark ML MinMaxScaler.
     
-    This transformer computes min/max statistics on training data and
-    scales all features to the specified range (default: [-1, 1]).
+    Scales features to a specified range using PySpark ML MinMaxScaler.
+    Works with DenseVector features column.
+    Default range is [-1.0, 1.0] but can be configured.
+    
+    Output: DataFrame with 'features' column containing scaled DenseVector for downstream processing.
     """
     
     def __init__(self, config: Dict[str, Any]) -> None:
@@ -26,10 +30,7 @@ class MinMaxTransformer(BaseTransformer):
             config: Configuration dictionary
         """
         super().__init__(config)
-        self.feature_cols = None
-        self.min_values: Dict[str, float] = {}
-        self.max_values: Dict[str, float] = {}
-        self.constant_features: Set[str] = set()  # Track which features are constant
+        self.scaler_model = None
         self.feature_range = [-1.0, 1.0]  # Default range
         
         # Parse configuration
@@ -68,10 +69,10 @@ class MinMaxTransformer(BaseTransformer):
     
     def fit(self, train_df: DataFrame) -> 'MinMaxTransformer':
         """
-        Fit the MinMax transformer by computing min/max statistics.
+        Fit the MinMax transformer using PySpark ML MinMaxScaler.
         
         Args:
-            train_df: Training DataFrame
+            train_df: Training DataFrame with DenseVector features
             
         Returns:
             Self for method chaining
@@ -85,88 +86,72 @@ class MinMaxTransformer(BaseTransformer):
                 train_df = train_df.filter(col("SubjectID").isin(list(train_subjects)))
                 print(f"🔧 MinMaxTransformer: Filtered to {train_df.count()} train samples for fitting")
         
-        # Identify feature columns (exclude metadata columns)
-        self.feature_cols = self.get_feature_columns(train_df)
+        # Validate that we have the expected DenseVector schema
+        if "features" not in train_df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        print(f"🔧 MinMaxTransformer: Computing min/max for {len(self.feature_cols)} feature columns")
+        # Verify the features column is VectorUDT
+        features_field = None
+        for field in train_df.schema.fields:
+            if field.name == "features":
+                features_field = field
+                break
         
-        # Compute min and max for each feature
-        min_exprs = [_min(col).alias(f"{col}_min") for col in self.feature_cols]
-        max_exprs = [_max(col).alias(f"{col}_max") for col in self.feature_cols]
+        if features_field is None or not isinstance(features_field.dataType, VectorUDT):
+            raise ValueError("❌ 'features' column must be of type VectorUDT (DenseVector)")
         
-        stats = train_df.agg(*(min_exprs + max_exprs)).collect()[0]
+        print(f"🔧 MinMaxTransformer: Fitting MinMaxScaler on DenseVector features")
+        print(f"   Range: {self.feature_range}")
         
-        # Store min/max values
-        for feature_col in self.feature_cols:
-            min_val = float(stats[f"{feature_col}_min"])
-            max_val = float(stats[f"{feature_col}_max"])
-            
-            # Handle constant features (min == max)
-            if min_val == max_val:
-                print(f"   ⚠️  Feature {feature_col} is constant (min=max={min_val}) - will be set to range midpoint")
-                # For constant features, set to midpoint of range
-                self.constant_features.add(feature_col)
-                self.min_values[feature_col] = min_val
-                self.max_values[feature_col] = max_val + 1e-8  # Small epsilon to avoid division by zero
-            else:
-                self.min_values[feature_col] = min_val
-                self.max_values[feature_col] = max_val
+        # Create MinMaxScaler with specified range
+        self.scaler_model = MinMaxScaler(
+            inputCol="features",
+            outputCol="scaled_features",
+            min=self.feature_range[0],
+            max=self.feature_range[1]
+        )
+        
+        # Fit the scaler on training data
+        self.scaler_model = self.scaler_model.fit(train_df)
+        
+        # Print statistics if available
+        if hasattr(self.scaler_model, 'originalMin') and self.scaler_model.originalMin is not None:
+            print(f"   Original min values: {self.scaler_model.originalMin}")
+        if hasattr(self.scaler_model, 'originalMax') and self.scaler_model.originalMax is not None:
+            print(f"   Original max values: {self.scaler_model.originalMax}")
         
         self.is_fitted = True
-        print(f"✅ MinMaxTransformer fitted - scaling to range {self.feature_range}")
+        print(f"✅ MinMaxTransformer fitted using PySpark ML MinMaxScaler (range {self.feature_range})")
         
         return self
     
     def transform(self, df: DataFrame) -> DataFrame:
         """
-        Transform the data using MinMax scaling.
+        Transform the data using fitted MinMaxScaler.
         
         Args:
-            df: DataFrame to transform
+            df: DataFrame with DenseVector features to transform
             
         Returns:
-            Transformed DataFrame
+            Transformed DataFrame with 'features' column containing scaled DenseVector
         """
         if not self.is_fitted:
             raise ValueError("Transformer must be fitted before calling transform()")
         
-        if self.feature_cols is None:
-            raise ValueError("No feature columns identified during fitting")
+        if "features" not in df.columns:
+            raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        # Apply transformation to each feature column
-        transformed_df = df
-        for feature_col in self.feature_cols:
-            min_val = self.min_values[feature_col]
-            max_val = self.max_values[feature_col]
-            target_min, target_max = self.feature_range
-            
-            # Create UDF for this specific feature column
-            def minmax_scale_udf(min_val, max_val, target_min, target_max, is_constant):
-                @udf(returnType=DoubleType())
-                def minmax_scale(value):
-                    """Apply MinMax scaling to a value."""
-                    if value is None:
-                        return None
-                    
-                    # Handle constant features
-                    if is_constant:
-                        return (target_min + target_max) / 2
-                    
-                    # Apply MinMax scaling
-                    scaled_value = ((value - min_val) / (max_val - min_val)) * (target_max - target_min) + target_min
-                    return float(scaled_value)
-                return minmax_scale
-            
-            minmax_scale = minmax_scale_udf(min_val, max_val, target_min, target_max, feature_col in self.constant_features)
-            
-            transformed_df = transformed_df.withColumn(
-                feature_col, 
-                minmax_scale(col(feature_col))
-            )
+        print(f"🔄 Applying MinMax scaling to DenseVector features...")
         
-        print(f"✅ MinMaxTransformer applied (range {self.feature_range}) to {len(self.feature_cols)} feature columns")
+        # Apply MinMaxScaler transformation to create scaled_features column
+        transformed_df = self.scaler_model.transform(df)
         
-        return transformed_df
+        # Drop the original features column and rename scaled_features to features
+        final_df = transformed_df.drop("features").withColumnRenamed("scaled_features", "features")
+        
+        print(f"✅ MinMaxTransformer applied using PySpark ML MinMaxScaler (range {self.feature_range})")
+        
+        return final_df
     
     def validate_config(self) -> bool:
         """

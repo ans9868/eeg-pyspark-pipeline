@@ -10,9 +10,12 @@ from .base_transformer import BaseTransformer
 from .dummy_transformer import DummyTransformer
 from .minmax_transformer import MinMaxTransformer
 from .pca_transformer import PCATransformer
-from .zscore_transformer import ZScoreTransformer
+
 from .standard_scaler_transformer import StandardScalerTransformer
+from .robust_scaler_transformer import RobustScalerTransformer
+from .normalizer_transformer import NormalizerTransformer
 from .log1p_transformer import Log1pTransformer
+from .svd_transformer import SVDTransformer
 from ...utils import extract_subject_id
 
 
@@ -221,55 +224,121 @@ class FeaturePipeline(BaseTransformer):
     def _build_pipeline(self):
         """Build transformer pipeline from configuration."""
         transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+        transformations = transformation_config.get('transformations', ['None'])
         
-        if transformations == 'None':
+        # Handle backward compatibility: convert string to list if needed
+        if isinstance(transformations, str):
+            print(f"🔄 Converting string format to list format: '{transformations}'")
+            if transformations == 'None':
+                transformations = ['None']
+            else:
+                # Split by comma and clean up
+                transformations = [t.strip() for t in transformations.split(',') if t.strip()]
+        
+        if transformations == ['None']:
             print("ℹ️  No transformations configured - returning original data")
             return
         
-        print(f"🔧 Building transformation pipeline for: {transformations}")
+        print(f"🔧 Building transformation pipeline for: {', '.join(transformations)}")
+        print("   Transformations will be applied in the order selected")
         
-        # Parse transformation string and create appropriate transformers
-        if 'Dummy (+1)' in transformations:
-            print("   ➕ Adding DummyTransformer (+1)")
-            transformer = DummyTransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
+        # Define all available transformations for matching
+        available_transformations = {
+            'Dummy (+1)': 'DummyTransformer',
+            'MinMax scaler': 'MinMaxTransformer', 
+            'Z-score standardization': 'StandardScalerTransformer',
+            'Standard scaler': 'StandardScalerTransformer',
+            'Log transform (log1p)': 'Log1pTransformer',
+            'Robust scaler': 'RobustScalerTransformer',
+            'Normalizer': 'NormalizerTransformer',
+            'PCA (retain 95% variance)': 'PCATransformer',
+            'PCA (manual count)': 'PCATransformer',
+            'SVD (k components)': 'SVDTransformer',
+            'Cohen test (manual count)': 'CohenTestTransformer',
+            'Cohen test (limit to % for example 0.05)': 'CohenTestTransformer'
+        }
         
-        if 'MinMax scaler' in transformations:
-            print("   📊 Adding MinMaxTransformer")
-            transformer = MinMaxTransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
-        if 'Z-score standardization' in transformations:
-            print("   📈 Adding ZScoreTransformer")
-            transformer = ZScoreTransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
-        if 'Standard scaler' in transformations:
-            print("   📊 Adding StandardScalerTransformer")
-            transformer = StandardScalerTransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
-        if 'Log transform (log1p)' in transformations:
-            print("   📈 Adding Log1pTransformer")
-            transformer = Log1pTransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
-        
-        if 'PCA (retain 95% variance)' in transformations or 'PCA (manual count)' in transformations:
-            print("   🔍 Adding PCATransformer")
-            transformer = PCATransformer(self.config)
-            transformer.set_split_manager(self.split_manager)
-            self.transformers.append(transformer)
+        # Process transformations in the order they were selected
+        for i, transformation in enumerate(transformations):
+            print(f"   [{i+1}/{len(transformations)}] Processing: {transformation}")
+            
+            # Try exact match first
+            if transformation in available_transformations:
+                transformer_type = available_transformations[transformation]
+                self._add_transformer(transformer_type, transformation, transformation_config)
+                continue
+            
+            # Try partial matching for better error handling
+            matched_transformation = None
+            for available in available_transformations.keys():
+                if transformation.lower() in available.lower() or available.lower() in transformation.lower():
+                    matched_transformation = available
+                    break
+            
+            if matched_transformation:
+                print(f"      🔍 Partial match found: '{transformation}' -> '{matched_transformation}'")
+                transformer_type = available_transformations[matched_transformation]
+                self._add_transformer(transformer_type, matched_transformation, transformation_config)
+            else:
+                print(f"      ⚠️  Unknown transformation: {transformation}")
+                print(f"      Available transformations: {', '.join(available_transformations.keys())}")
+                print(f"      💡 Tip: Check spelling or use partial names (e.g., 'Dummy' for 'Dummy (+1)')")
+                raise ValueError(f"Unknown transformation: {transformation}")
         
         if not self.transformers:
-            print(f"⚠️  Unknown transformation: {transformations}")
-            print("   Available transformations: 'Dummy (+1)', 'MinMax scaler', 'Z-score standardization', 'Standard scaler', 'Log transform (log1p)', 'PCA (retain 95% variance)', 'PCA (manual count)'")
-            raise ValueError(f"Unknown transformation: {transformations}")
+            print(f"⚠️  No valid transformations found in: {transformations}")
+            raise ValueError(f"No valid transformations found: {transformations}")
+        
+        print(f"✅ Pipeline built with {len(self.transformers)} transformers")
+    
+    def _add_transformer(self, transformer_type: str, transformation_name: str, transformation_config: dict):
+        """Add a transformer to the pipeline based on type."""
+        # Dictionary mapping transformer types to their factory functions
+        transformer_factories = {
+            'DummyTransformer': lambda: DummyTransformer(self.config),
+            'MinMaxTransformer': lambda: MinMaxTransformer(self.config),
+            'StandardScalerTransformer': lambda: StandardScalerTransformer(self.config),
+            'Log1pTransformer': lambda: Log1pTransformer(self.config),
+            'RobustScalerTransformer': lambda: RobustScalerTransformer(self.config),
+            'NormalizerTransformer': lambda: NormalizerTransformer(self.config),
+            'PCATransformer': lambda: PCATransformer(self.config),
+            'SVDTransformer': lambda: SVDTransformer(
+                config=self.config,
+                k=transformation_config.get('svd_components', 10),
+                compute_u=transformation_config.get('svd_compute_u', False)
+            ),
+            'CohenTestTransformer': lambda: self._create_cohen_test_transformer(transformation_name)
+        }
+        
+        # Dictionary mapping transformer types to their display names
+        transformer_display_names = {
+            'DummyTransformer': "➕ Adding DummyTransformer (+1)",
+            'MinMaxTransformer': "📊 Adding MinMaxTransformer",
+            'StandardScalerTransformer': "📈 Adding StandardScalerTransformer",
+            'Log1pTransformer': "📈 Adding Log1pTransformer",
+            'RobustScalerTransformer': "🛡️ Adding RobustScalerTransformer",
+            'NormalizerTransformer': "📏 Adding NormalizerTransformer",
+            'PCATransformer': "🔍 Adding PCATransformer",
+            'SVDTransformer': "🔍 Adding SVDTransformer",
+            'CohenTestTransformer': "🔬 Adding CohenTestTransformer (not yet implemented)"
+        }
+        
+        # Check if transformer type is supported
+        if transformer_type not in transformer_factories:
+            raise ValueError(f"Unknown transformer type: {transformer_type}")
+        
+        # Print the display name
+        print(f"      {transformer_display_names[transformer_type]}")
+        
+        # Create and configure the transformer
+        transformer = transformer_factories[transformer_type]()
+        transformer.set_split_manager(self.split_manager)
+        self.transformers.append(transformer)
+    
+    def _create_cohen_test_transformer(self, transformation_name: str):
+        """Create CohenTestTransformer (placeholder for future implementation)"""
+        # TODO: Implement CohenTestTransformer
+        raise ValueError(f"Cohen test transformation not yet implemented: {transformation_name}")
     
     def fit(self, train_df: DataFrame) -> 'FeaturePipeline':
         """

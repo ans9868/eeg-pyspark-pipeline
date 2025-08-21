@@ -294,28 +294,47 @@ class ConfigManager:
             
         return params
     
-    def validate_transformation(self, transformation_str: str) -> bool:
+    def validate_transformation(self, transformations) -> bool:
         """
-        Validate that the transformation string is supported.
+        Validate that the transformation(s) are supported.
         
         Args:
-            transformation_str: String describing the transformation
+            transformations: String or list of strings describing the transformation(s)
             
         Returns:
-            True if transformation is supported
+            True if all transformations are supported
         """
         supported_transformations = [
             'None',
             'Dummy (+1)',
             'MinMax scaler',
-            'MinMax scaler (range: [0, 1])',
-            'MinMax scaler (range: [-1, 1])',
+            'Z-score standardization',
+            'Standard scaler',
+            'Robust scaler',
+            'Normalizer',
+            'Log transform (log1p)',
             'PCA (retain 95% variance)',
             'PCA (manual count)',
-            'Z-score standardization'
+            'SVD (k components)',
+            'Cohen test (manual count)',
+            'Cohen test (limit to % for example 0.05)'
         ]
         
-        return transformation_str in supported_transformations
+        # Handle both string and list formats for backward compatibility
+        if isinstance(transformations, str):
+            # Convert string to list (backward compatibility)
+            if transformations == 'None':
+                transformations = ['None']
+            else:
+                # Split by comma and clean up
+                transformations = [t.strip() for t in transformations.split(',') if t.strip()]
+        
+        # Validate each transformation
+        for transformation in transformations:
+            if transformation not in supported_transformations:
+                return False
+        
+        return True
     
     # ========================================
     # PROPERTIES FOR CLEAN ACCESS
