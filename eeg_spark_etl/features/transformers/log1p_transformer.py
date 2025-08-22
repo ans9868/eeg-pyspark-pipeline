@@ -144,11 +144,15 @@ class Log1pTransformer(BaseTransformer):
                 array = vector.toArray()
                 
                 # Apply log1p transformation with proper handling of negative values
+                # Add small epsilon to prevent numerical issues with values close to -1
+                epsilon = 1e-10
+                
                 # For negative values, we'll use log(1 + |x|) to avoid NaN
                 # This preserves the sign information while making log1p work
+                # Add epsilon to prevent values exactly at -1 boundary
                 transformed_array = np.where(array >= 0, 
-                                           np.log1p(array), 
-                                           -np.log1p(-array))
+                                           np.log1p(array + epsilon), 
+                                           -np.log1p(-array + epsilon))
                 
                 # Convert back to DenseVector
                 return Vectors.dense(transformed_array)
