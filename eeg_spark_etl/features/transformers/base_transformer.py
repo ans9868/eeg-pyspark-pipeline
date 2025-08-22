@@ -142,9 +142,9 @@ class BaseTransformer:
             df: DataFrame to check
             stage: Description of the current stage
         """
+        stage_info = f" ({stage})" if stage else ""
         try:
             dim = self.get_feature_dimension(df)
-            stage_info = f" ({stage})" if stage else ""
             print(f"   📊 Feature dimension{stage_info}: {dim}")
         except Exception as e:
             print(f"   ⚠️  Could not determine feature dimension{stage_info}: {e}")

@@ -199,6 +199,16 @@ class TrainTestSplitManager:
             # No split configured, return same DataFrame for both
             return df, df
         
+        # Validate that we have training subjects
+        if not self.train_subjects:
+            raise ValueError(
+                f"❌ No training subjects available! "
+                f"Test subjects: {sorted(self.test_subjects)}, "
+                f"All subjects: {sorted(self.all_subjects)}. "
+                f"This configuration leaves out all subjects as test data, which prevents "
+                f"transformers from fitting. Please ensure at least one subject remains for training."
+            )
+        
         from pyspark.sql.functions import col
         
         train_df = df.filter(col("SubjectID").isin(list(self.train_subjects)))
@@ -231,6 +241,16 @@ class TrainTestSplitManager:
         
         # All other subjects are train subjects
         self.train_subjects = self.all_subjects - test_subject_ids
+        
+        # Validate that we have training subjects
+        if not self.train_subjects:
+            raise ValueError(
+                f"❌ LOSO Fold {fold_idx + 1} has no training subjects! "
+                f"Test subjects: {sorted(self.test_subjects)}, "
+                f"All subjects: {sorted(self.all_subjects)}. "
+                f"This configuration leaves out all subjects as test data, which prevents "
+                f"transformers from fitting. Please ensure at least one subject remains for training."
+            )
         
         print(f"🎯 LOSO Fold {fold_idx + 1}: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
         print(f"   Test subjects: {sorted(self.test_subjects)}")

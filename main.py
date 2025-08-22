@@ -79,6 +79,51 @@ def create_output_directory(config: Dict[str, Any]) -> str:
         raise
 
 
+def validate_loso_config(config: Dict[str, Any]) -> None:
+    """
+    Validate LOSO configuration to ensure it doesn't leave out all subjects.
+    
+    Args:
+        config: Configuration dictionary
+        
+    Raises:
+        ValueError: If LOSO configuration would leave no training subjects
+    """
+    # Check if LOSO is enabled
+    data_leakage_config = config.get("data_leakage_prevention", {})
+    strategy = data_leakage_config.get("strategy", "")
+    
+    if "LOSO" not in strategy:
+        return  # Not LOSO, no validation needed
+    
+    # Check if LOSO folds are configured
+    loso_folds = data_leakage_config.get("loso_folds", [])
+    if not loso_folds:
+        return  # No folds configured, validation will happen later
+    
+    # Get data input groups to calculate total subjects
+    data_input_config = config.get("data_input", {})
+    groups = data_input_config.get("groups", {})
+    
+    if not groups:
+        return  # No groups configured, validation will happen later
+    
+    # Calculate total subjects
+    total_subjects = sum(len(paths) for paths in groups.values())
+    
+    # Check each fold to ensure it doesn't leave out all subjects
+    for fold_idx, fold_subjects in enumerate(loso_folds):
+        if len(fold_subjects) >= total_subjects:
+            raise ValueError(
+                f"❌ Invalid LOSO configuration detected in main.py validation! "
+                f"Fold {fold_idx + 1} leaves out {len(fold_subjects)} subjects >= {total_subjects} total subjects. "
+                f"This would leave no training subjects, preventing transformers from fitting. "
+                f"Please ensure at least one subject remains for training."
+            )
+    
+    print(f"✅ LOSO configuration validation passed: {len(loso_folds)} folds, {total_subjects} total subjects")
+
+
 def copy_config_to_output(config_path: str, output_path: str) -> None:
     """
     Copy the config file to the output directory for record keeping.
@@ -150,6 +195,13 @@ def main() -> None:
         return
     except yaml.YAMLError as e:
         print(f"Error parsing config file: {e}")
+        return
+
+    # Validate LOSO configuration if applicable
+    try:
+        validate_loso_config(config)
+    except ValueError as e:
+        print(f"❌ Configuration validation failed: {e}")
         return
 
     # Check that paths in config exist and are accessible using data_io
