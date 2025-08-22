@@ -203,6 +203,11 @@ class ConfigManager:
             
             if not isinstance(data_leakage_config['loso_metadata'], dict):
                 raise ValueError("loso_metadata must be a dictionary")
+            
+            # Validate individual_loso field if present
+            if 'individual_loso' in data_leakage_config:
+                if not isinstance(data_leakage_config['individual_loso'], bool):
+                    raise ValueError("individual_loso must be a boolean")
         
         elif "1 test/1 train split" in strategy:
             if 'single_split_method' not in data_leakage_config:

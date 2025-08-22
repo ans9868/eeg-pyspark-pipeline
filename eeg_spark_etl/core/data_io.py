@@ -223,19 +223,27 @@ def check_stage_complete(output_dir: Path, stage: str, config: Dict[str, Any], k
     return True, f"Stage {stage} is complete and can be reused ({len(parquet_files)} parquet files)"
 
 
-def load_stage_data(spark: SparkSession, output_dir: Path, stage: str) -> DataFrame:
+def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: Dict[str, Any] = None) -> DataFrame:
     """
     Load data from a completed stage directory.
+    Handles LOSO-specific directory structures for transformed stage.
     
     Args:
         spark: SparkSession
         output_dir: Base output directory
         stage: Stage name
+        config: Configuration dictionary (required for transformed stage)
         
     Returns:
         DataFrame loaded from the stage directory
     """
     stage_dir: Path = output_dir / stage
+    
+    # Special handling for transformed stage with LOSO
+    if stage == "transformed" and config is not None:
+        return _load_transformed_stage_data(spark, stage_dir, config)
+    
+    # Standard loading for other stages
     parquet_files: List[Path] = list(stage_dir.glob("*.parquet"))
     
     if not parquet_files:
@@ -248,9 +256,136 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str) -> DataFr
     return spark.read.parquet(str(parquet_file))
 
 
+def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> DataFrame:
+    """
+    Load data from transformed stage, handling LOSO-specific directory structures.
+    
+    Args:
+        spark: SparkSession
+        transformed_dir: Transformed directory path
+        config: Configuration dictionary
+        
+    Returns:
+        DataFrame loaded from the transformed stage
+    """
+    # Check data leakage prevention strategy
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    use_loso = data_leakage_config.get('use_loso', False)
+    
+    if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
+        # LOSO strategy - load from individual fold directories
+        return _load_loso_transformed_data(spark, transformed_dir, config)
+    else:
+        # Non-LOSO strategy - load from standard directories
+        return _load_standard_transformed_data(spark, transformed_dir, config)
+
+
+def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> DataFrame:
+    """
+    Load data from LOSO transformed stage by combining all fold directories.
+    
+    Args:
+        spark: SparkSession
+        transformed_dir: Transformed directory path
+        config: Configuration dictionary
+        
+    Returns:
+        Combined DataFrame from all LOSO folds
+    """
+    # Get LOSO configuration
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    loso_folds = data_leakage_config.get('loso_folds', [])
+    
+    if not loso_folds:
+        raise ValueError("No LOSO folds found in configuration")
+    
+    # Load data from each fold directory
+    all_dfs = []
+    
+    for fold_idx, test_subject_paths in enumerate(loso_folds):
+        # Extract subject IDs for directory naming
+        from eeg_spark_etl.utils import extract_subject_id
+        test_subject_ids = []
+        for test_path in test_subject_paths:
+            subject_id = extract_subject_id(test_path)
+            test_subject_ids.append(subject_id)
+        
+        # Create fold directory name
+        fold_dir_name = "_".join(sorted(test_subject_ids))
+        fold_dir = transformed_dir / fold_dir_name
+        
+        if not fold_dir.exists():
+            raise FileNotFoundError(f"LOSO fold directory not found: {fold_dir}")
+        
+        # Load parquet files from this fold
+        parquet_files = list(fold_dir.glob("*.parquet"))
+        if not parquet_files:
+            raise FileNotFoundError(f"No parquet files found in LOSO fold directory: {fold_dir}")
+        
+        # Load the first parquet file from this fold
+        parquet_file = parquet_files[0]
+        print(f"📥 Loading LOSO fold {fold_idx + 1} from: {parquet_file}")
+        
+        fold_df = spark.read.parquet(str(parquet_file))
+        all_dfs.append(fold_df)
+    
+    # Combine all fold DataFrames
+    if len(all_dfs) == 1:
+        return all_dfs[0]
+    else:
+        print(f"🔄 Combining {len(all_dfs)} LOSO fold DataFrames...")
+        combined_df = all_dfs[0]
+        for fold_df in all_dfs[1:]:
+            combined_df = combined_df.union(fold_df)
+        
+        print(f"✅ Combined {len(all_dfs)} LOSO folds into single DataFrame")
+        return combined_df
+
+
+def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> DataFrame:
+    """
+    Load data from standard (non-LOSO) transformed stage.
+    
+    Args:
+        spark: SparkSession
+        transformed_dir: Transformed directory path
+        config: Configuration dictionary
+        
+    Returns:
+        DataFrame loaded from the transformed stage
+    """
+    # Determine expected directory based on strategy
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    
+    if '1 test/1 train split' in strategy:
+        expected_dir = transformed_dir / "train_test_split"
+    elif 'Transform all data together' in strategy:
+        expected_dir = transformed_dir / "all_data_together"
+    else:
+        # Fallback to checking transformed directory directly
+        expected_dir = transformed_dir
+    
+    if not expected_dir.exists():
+        raise FileNotFoundError(f"Expected transformed directory does not exist: {expected_dir}")
+    
+    # Load parquet files from the expected directory
+    parquet_files = list(expected_dir.glob("*.parquet"))
+    if not parquet_files:
+        raise FileNotFoundError(f"No parquet files found in {expected_dir}")
+    
+    # Load the first parquet file found
+    parquet_file = parquet_files[0]
+    print(f"📥 Loading transformed data from: {parquet_file}")
+    
+    return spark.read.parquet(str(parquet_file))
+
+
 def check_stage_reuse_robust(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
     """
     Robust check for stage reuse including _SUCCESS flag, config hash, and data files.
+    Handles LOSO-specific directory structures for transformed stage.
     
     Args:
         output_dir: Base output directory
@@ -268,10 +403,173 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: Dict[str, Any
     if reuse_flag != "Yes":
         return False, f"Reuse not enabled for {stage} (flag: {reuse_flag})"
     
-    # Check if stage is complete
+    # Special handling for transformed stage with LOSO
+    if stage == "transformed":
+        return _check_transformed_stage_reuse(output_dir, config, keys)
+    
+    # Check if stage is complete (standard handling for other stages)
     is_complete, reason = check_stage_complete(output_dir, stage, config, keys)
     
     if is_complete:
         return True, reason
     else:
         return False, reason
+
+
+def _check_transformed_stage_reuse(output_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+    """
+    Check if transformed stage can be reused, handling LOSO-specific directory structures.
+    
+    Args:
+        output_dir: Base output directory
+        config: Configuration dictionary
+        keys: Config keys to check for hash matching
+        
+    Returns:
+        Tuple of (can_reuse, reason)
+    """
+    transformed_dir: Path = output_dir / "transformed"
+    
+    # Check if transformed directory exists
+    if not transformed_dir.exists():
+        return False, "Transformed directory does not exist"
+    
+    # Check data leakage prevention strategy
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    use_loso = data_leakage_config.get('use_loso', False)
+    
+    if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
+        # LOSO strategy - check for individual fold directories
+        return _check_loso_transformed_reuse(transformed_dir, config, keys)
+    else:
+        # Non-LOSO strategy - check for standard directories
+        return _check_standard_transformed_reuse(transformed_dir, config, keys)
+
+
+def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+    """
+    Check if LOSO transformed stage can be reused.
+    
+    Args:
+        transformed_dir: Transformed directory path
+        config: Configuration dictionary
+        keys: Config keys to check for hash matching
+        
+    Returns:
+        Tuple of (can_reuse, reason)
+    """
+    # Get LOSO configuration
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    loso_folds = data_leakage_config.get('loso_folds', [])
+    individual_loso = data_leakage_config.get('individual_loso', False)
+    
+    if not loso_folds:
+        return False, "No LOSO folds found in configuration"
+    
+    # Check for config hash file
+    hash_file: Path = transformed_dir / ".config_hash.txt"
+    if not hash_file.exists():
+        return False, "No config hash file found in transformed directory"
+    
+    # Validate config hash
+    try:
+        saved_hash: str = hash_file.read_text().strip()
+        current_hash: str = hash_stage_config(config, keys)
+        if saved_hash != current_hash:
+            return False, f"Config hash mismatch - saved: {saved_hash[:8]}..., current: {current_hash[:8]}..."
+    except Exception as e:
+        return False, f"Error reading config hash: {e}"
+    
+    # Check for individual fold directories
+    missing_folds = []
+    total_parquet_files = 0
+    
+    for fold_idx, test_subject_paths in enumerate(loso_folds):
+        # Extract subject IDs for directory naming
+        from eeg_spark_etl.utils import extract_subject_id
+        test_subject_ids = []
+        for test_path in test_subject_paths:
+            subject_id = extract_subject_id(test_path)
+            test_subject_ids.append(subject_id)
+        
+        # Create fold directory name
+        fold_dir_name = "_".join(sorted(test_subject_ids))
+        fold_dir = transformed_dir / fold_dir_name
+        
+        if not fold_dir.exists():
+            missing_folds.append(fold_dir_name)
+        else:
+            # Check for _SUCCESS flag in fold directory
+            success_flag = fold_dir / "_SUCCESS"
+            if not success_flag.exists():
+                missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag)")
+            else:
+                # Count parquet files in this fold
+                parquet_files = list(fold_dir.glob("*.parquet"))
+                total_parquet_files += len(parquet_files)
+    
+    if missing_folds:
+        return False, f"Missing LOSO fold directories: {', '.join(missing_folds)}"
+    
+    if total_parquet_files == 0:
+        return False, "No parquet files found in any LOSO fold directories"
+    
+    # All checks passed
+    fold_type = "individual" if individual_loso else "group-based"
+    return True, f"LOSO transformed stage is complete ({len(loso_folds)} {fold_type} folds, {total_parquet_files} parquet files)"
+
+
+def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+    """
+    Check if standard (non-LOSO) transformed stage can be reused.
+    
+    Args:
+        transformed_dir: Transformed directory path
+        config: Configuration dictionary
+        keys: Config keys to check for hash matching
+        
+    Returns:
+        Tuple of (can_reuse, reason)
+    """
+    # Check for config hash file
+    hash_file: Path = transformed_dir / ".config_hash.txt"
+    if not hash_file.exists():
+        return False, "No config hash file found in transformed directory"
+    
+    # Validate config hash
+    try:
+        saved_hash: str = hash_file.read_text().strip()
+        current_hash: str = hash_stage_config(config, keys)
+        if saved_hash != current_hash:
+            return False, f"Config hash mismatch - saved: {saved_hash[:8]}..., current: {current_hash[:8]}..."
+    except Exception as e:
+        return False, f"Error reading config hash: {e}"
+    
+    # Determine expected directory based on strategy
+    data_leakage_config = config.get('data_leakage_prevention', {})
+    strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    
+    if '1 test/1 train split' in strategy:
+        expected_dir = transformed_dir / "train_test_split"
+    elif 'Transform all data together' in strategy:
+        expected_dir = transformed_dir / "all_data_together"
+    else:
+        # Fallback to checking transformed directory directly
+        expected_dir = transformed_dir
+    
+    if not expected_dir.exists():
+        return False, f"Expected directory does not exist: {expected_dir}"
+    
+    # Check for _SUCCESS flag
+    success_flag = expected_dir / "_SUCCESS"
+    if not success_flag.exists():
+        return False, f"No _SUCCESS flag found in {expected_dir}"
+    
+    # Check for parquet files
+    parquet_files = list(expected_dir.glob("*.parquet"))
+    if not parquet_files:
+        return False, f"No parquet files found in {expected_dir}"
+    
+    # All checks passed
+    return True, f"Standard transformed stage is complete ({len(parquet_files)} parquet files in {expected_dir.name})"

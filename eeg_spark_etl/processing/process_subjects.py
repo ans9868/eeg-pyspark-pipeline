@@ -278,7 +278,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     if can_reuse_data:
         print(f"✅ {reason_for_reuse_data}")
         try:
-            processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects")
+            processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config)
             if show_intermediate_counts:
                 print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             else:
