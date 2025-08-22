@@ -46,6 +46,119 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
     print(f"   ✅ Successfully saved {description}")
 
 
+def save_transformed_data(
+    transformed_df: DataFrame, 
+    output_dir: Path, 
+    config: Dict[str, Any], 
+    strategy_type: str,
+    fold_info: Dict[str, Any] = None,
+    show_intermediate_results: bool = False,
+    show_intermediate_counts: bool = False
+) -> None:
+    """
+    Reusable function to save transformed data for all strategies (transform all, 1 train/1 test, LOSO).
+    
+    Args:
+        transformed_df: DataFrame to save
+        output_dir: Base output directory
+        config: Configuration dictionary
+        strategy_type: Type of strategy ('loso', 'train_test_split', 'all_data_together')
+        fold_info: Dictionary with fold information (for LOSO)
+        show_intermediate_results: Whether to show intermediate results
+        show_intermediate_counts: Whether to show intermediate counts
+    """
+    save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
+    
+    if save_transformed != "Yes":
+        print("⚠️  SAVE NOT CONFIGURED - Skipping save of transformed features")
+        print(f"   Set 'save_transformed': 'Yes' in config to save data")
+        if show_intermediate_results:
+            print("   📋 Preview of transformed features (not saved):")
+            transformed_df.rdd.setName("transformed_features")
+            transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+        return
+    
+    # Create base transformed directory
+    save_transformed_path: Path = output_dir / "transformed"
+    save_transformed_path.mkdir(parents=True, exist_ok=True)
+    
+    if show_intermediate_counts:
+        transformed_df.rdd.setName("count_transformed_features_for_save")
+        print(f"   📊 Data shape: {transformed_df.count()} rows")
+    
+    # Convert DenseVector to array for Ray compatibility if needed
+    has_features_vector_transformed = any(field.name == "features" for field in transformed_df.schema.fields)
+    if has_features_vector_transformed:
+        print("   🔄 Converting DenseVector to array for Ray compatibility...")
+        transformed_df = transformed_df.withColumn(
+            "features_array", vector_to_array(col("features"))
+        ).select("SubjectID", "EpochID", "Group", "features_array")
+        print("   ✅ Added features_array column for Ray compatibility")
+    
+    # Determine save path based on strategy type
+    if strategy_type == 'loso':
+        if fold_info and fold_info.get('is_loso_fold'):
+            # LOSO individual fold: save in subdirectory named after test subjects
+            test_subject_ids = fold_info.get('test_subject_ids', [])
+            fold_dir_name = "_".join(sorted(test_subject_ids))
+            fold_save_path = save_transformed_path / fold_dir_name
+            fold_save_path.mkdir(parents=True, exist_ok=True)
+            
+            print(f"   📁 Saving LOSO fold to: {fold_save_path}")
+            transformed_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_parquet")
+            safe_parquet_write(transformed_df, str(fold_save_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')}")
+            
+        elif fold_info and fold_info.get('is_loso_combined'):
+            # LOSO combined: Skip saving combined directory to prevent data leakage
+            print("   ⚠️  Skipping combined LOSO directory to prevent data leakage")
+            print("   💡 Use individual fold directories for proper cross-validation")
+            
+            # Save config hash for this stage (but not the data)
+            print("   🔐 Saving configuration hash for reproducibility...")
+            transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+            save_stage_hash(output_dir, "transformed", config, transformed_keys)
+            
+            print("   ✅ Configuration saved (combined data skipped for data leakage prevention)")
+            
+    elif strategy_type == 'train_test_split':
+        # 1 train/1 test split: save in train_test_split subdirectory
+        train_test_save_path = save_transformed_path / "train_test_split"
+        train_test_save_path.mkdir(parents=True, exist_ok=True)
+        
+        print(f"   📁 Saving train/test split data to: {train_test_save_path}")
+        transformed_df.rdd.setName("save_train_test_split_features_parquet")
+        safe_parquet_write(transformed_df, str(train_test_save_path), "train/test split transformed features")
+        
+        # Save config hash for this stage
+        print("   🔐 Saving configuration hash for reproducibility...")
+        transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        
+        print("   ✅ Successfully saved train/test split transformed features!")
+        
+    elif strategy_type == 'all_data_together':
+        # Transform all together: save in all_data_together subdirectory
+        all_data_save_path = save_transformed_path / "all_data_together"
+        all_data_save_path.mkdir(parents=True, exist_ok=True)
+        
+        print(f"   📁 Saving all data together to: {all_data_save_path}")
+        transformed_df.rdd.setName("save_all_data_together_features_parquet")
+        safe_parquet_write(transformed_df, str(all_data_save_path), "all data together transformed features")
+        
+        # Save config hash for this stage
+        print("   🔐 Saving configuration hash for reproducibility...")
+        transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        
+        print("   ✅ Successfully saved all data together transformed features!")
+    
+    # Show preview of saved data if configured
+    if show_intermediate_results:
+        print("   📋 Preview of saved transformed features:")
+        transformed_df.rdd.setName("transformed_features")
+        transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+
+
 def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
@@ -262,7 +375,336 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     # ========================================
     remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
     
-    # if remove_extreme_datapoints == "Yes":
+  
+
+    # ========================================
+    # STEP 3: SAVE PROCESSED SUBJECTS (if configured and not reusing)
+    # ========================================
+    save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
+    
+    if save_processed_subjects == "Yes" and not is_reusing_data:
+        print("💾 STEP 2: SAVE CONFIGURED - Saving processed subjects...")
+        # Create output directory
+        save_processed_subjects_path: Path = output_dir / "processed_subjects"
+        save_processed_subjects_path.mkdir(parents=True, exist_ok=True)
+        
+        print(f"   📁 Saving to directory: {save_processed_subjects_path}")
+        if show_intermediate_counts:
+            processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
+            print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
+
+        # Convert DenseVector to array for Ray compatibility if needed
+        # Features are dense vectors such that more transformations can be done on them
+        # if has_features_vector:
+        #     print("   🔄 Converting DenseVector to array for Ray compatibility...")
+        #     processed_subjects_df = processed_subjects_df.withColumn(
+        #         "features_array", vector_to_array(col("features"))
+        #     ).select("SubjectID", "EpochID", "Group", "features_array")
+        #     print("   ✅ Added features_array column for Ray compatibility")
+        
+        # Save the processed subjects
+        processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
+        safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
+        
+        # Save config hash for this stage
+        print("   🔐 Saving configuration hash for reproducibility...")
+        save_stage_hash(output_dir, "processed_subjects", config, processed_subjects_keys)
+        
+        print("   ✅ Successfully saved processed subjects!")
+        
+        # Show preview of saved data if configured
+        if show_intermediate_results:
+            print("   📋 Preview of saved processed subjects:")
+            processed_subjects_df.rdd.setName("processed_subjects_combined")
+            processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+    elif save_processed_subjects == "Yes" and is_reusing_data:
+        print("💾 STEP 2: SKIPPING SAVE - Using existing processed subjects data")
+        print("   Data already exists and is being reused, no need to save again")
+    else:
+        print("⚠️  STEP 2: SAVE NOT CONFIGURED - Skipping save of processed subjects")
+        print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
+    # ========================================
+    # STEP 4: FEATURE TRANSFORMATION (always proceed since main.py already checked)
+    # ========================================
+    transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
+    
+    if transform_features_flag != 'None':
+        print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
+        if show_intermediate_counts:
+            print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
+        
+        # Check if LOSO is enabled
+        use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
+        
+        if use_loso:
+            print("🎯 LOSO (Leave-One-Subject-Out) processing enabled...")
+            loso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('loso_folds', [])
+            loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+            
+            if not loso_folds:
+                print("❌ ERROR: LOSO folds not found in configuration")
+                raise ValueError("LOSO folds not found in configuration")
+            
+            print(f"   📊 Processing {len(loso_folds)} LOSO folds...")
+            print(f"   📈 Each fold leaves out {loso_metadata.get('subjects_per_group', 'unknown')} subjects per group")
+            
+            # Create transformed directory for LOSO
+            save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
+            if save_transformed == "Yes":
+                save_transformed_path: Path = output_dir / "transformed"
+                save_transformed_path.mkdir(parents=True, exist_ok=True)
+            
+            # Process each LOSO fold
+            all_transformed_dfs = []
+            for fold_idx, test_subject_paths in enumerate(loso_folds):
+                print(f"   🔄 Processing LOSO fold {fold_idx + 1}/{len(loso_folds)}...")
+                
+                # Extract subject IDs from test paths for directory naming
+                test_subject_ids = []
+                for test_path in test_subject_paths:
+                    subject_id = extract_subject_id(test_path)
+                    test_subject_ids.append(subject_id)
+                
+                print(f"      📁 Test subjects: {test_subject_ids}")
+                
+                # Create temporary config for this fold
+                fold_config = config.copy()
+                fold_config['data_leakage_prevention'] = config['data_leakage_prevention'].copy()
+                fold_config['data_leakage_prevention']['test_subjects_paths'] = test_subject_paths
+                fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split with transforms applied to training set only (faster, single split)"
+                fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
+                
+                # Apply transformations for this fold
+                try:
+                    transformed_train_df, transformed_test_df = transform_features(
+                        processed_subjects_df, 
+                        fold_config, 
+                        fold_idx=fold_idx, 
+                        loso_folds=loso_folds
+                    )
+                    
+
+                    
+                    # Combine train and test for this fold
+                    fold_transformed_df = transformed_train_df.union(transformed_test_df)
+                    fold_transformed_df.rdd.setName(f"transformed_features_loso_fold_{fold_idx}")
+                    
+                    # Save this fold using the reusable function
+                    fold_info = {
+                        'is_loso_fold': True,
+                        'fold_idx': fold_idx + 1,
+                        'test_subject_ids': test_subject_ids
+                    }
+                    save_transformed_data(
+                        fold_transformed_df, 
+                        output_dir, 
+                        config, 
+                        strategy_type='loso',
+                        fold_info=fold_info,
+                        show_intermediate_results=show_intermediate_results,
+                        show_intermediate_counts=show_intermediate_counts
+                    )
+                    
+                    # Add to list for final combination
+                    all_transformed_dfs.append(fold_transformed_df)
+                    
+                    # Clean up fold-specific DataFrames
+                    transformed_train_df.unpersist()
+                    if transformed_test_df is not None:
+                        transformed_test_df.unpersist()
+                    
+                    # Clean up temp views after each fold to prevent memory buildup
+                    try:
+                        spark.catalog.dropTempView("subjects_metadata")
+                        spark.catalog.dropTempView("processed_subjects_temp")
+                    except Exception:
+                        pass  # Temp views might not exist
+                    
+                    print(f"      ✅ Completed fold {fold_idx + 1} with cleanup")
+                    
+                except Exception as e:
+                    print(f"      ❌ Error processing fold {fold_idx + 1}: {e}")
+                    raise
+            
+            # Combine all folds for final output
+            if all_transformed_dfs:
+                transformed_df = all_transformed_dfs[0]
+                for fold_df in all_transformed_dfs[1:]:
+                    transformed_df = transformed_df.union(fold_df)
+                
+                transformed_df.rdd.setName("transformed_features_loso_combined")
+                transformed_df = transformed_df.cache()
+                
+                print(f"   ✅ Completed all {len(loso_folds)} LOSO folds")
+                print(f"   📊 Total transformed features: {transformed_df.count()}")
+                
+                # Skip saving combined data to prevent data leakage
+                print("💾 STEP 4: SAVE CONFIGURED - Individual fold directories saved")
+                print("   ⚠️  Skipping combined LOSO directory to prevent data leakage")
+                print("   💡 Use individual fold directories for proper cross-validation")
+                
+                # Save config hash for this stage
+                print("   🔐 Saving configuration hash for reproducibility...")
+                transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+                save_stage_hash(output_dir, "transformed", config, transformed_keys)
+                
+                # Clean up individual fold DataFrames
+                print("   🧹 Cleaning up individual fold DataFrames...")
+                for fold_idx, fold_df in enumerate(all_transformed_dfs):
+                    try:
+                        fold_df.unpersist()
+                        print(f"      ✅ Unpersisted fold {fold_idx + 1} DataFrame")
+                    except Exception as e:
+                        print(f"      ⚠️  Could not unpersist fold {fold_idx + 1} DataFrame: {e}")
+                
+                final_df = transformed_df
+                if show_intermediate_counts:
+                    final_df.rdd.setName("count_final_loso_transformed_features")
+                    final_count = final_df.count()
+                
+                # LOSO processing completed successfully - skip non-LOSO processing
+                print("✅ LOSO processing completed - skipping non-LOSO processing")
+                
+            else:
+                print("❌ ERROR: No LOSO folds were processed successfully")
+                raise ValueError("No LOSO folds were processed successfully")
+        
+        elif not use_loso:
+            # Original non-LOSO processing (only when use_loso is False)
+            print("🔄 Non-LOSO processing enabled...")
+            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config, fold_idx=None, loso_folds=None)
+        
+            # Combine train and test for final output (maintaining original behavior)
+            transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
+            transformed_df.rdd.setName("transformed_features")
+            
+            # Cache the combined DataFrame to avoid recomputation
+            transformed_df = transformed_df.cache()
+            
+            if show_intermediate_counts:
+                transformed_df.rdd.setName("count_transformed_features")
+                print(f"   Transformed features count: {transformed_df.count()}")
+                # Use cached counts from feature_transformations.py instead of recomputing
+                print(f"   Train samples: {transformed_train_df.count()}")
+                if transformed_test_df is not None:
+                    print(f"   Test samples: {transformed_test_df.count()}")
+            
+            # ========================================
+            # STEP 5: SAVE TRANSFORMED FEATURES (always save if configured)
+            # ========================================
+            # Determine strategy type for save function
+            strategy = config.get('data_leakage_prevention', {}).get('strategy', 'Transform all data together')
+            
+            if '1 test/1 train split' in strategy:
+                strategy_type = 'train_test_split'
+            elif 'Transform all data together' in strategy:
+                strategy_type = 'all_data_together'
+            else:
+                strategy_type = 'all_data_together'  # Default fallback
+            
+            # Save using the reusable function
+            save_transformed_data(
+                transformed_df, 
+                output_dir, 
+                config, 
+                strategy_type=strategy_type,
+                fold_info=None,  # Not LOSO, so no fold info
+                show_intermediate_results=show_intermediate_results,
+                show_intermediate_counts=show_intermediate_counts
+            )
+                
+            final_df = transformed_df
+            if show_intermediate_counts:
+                final_df.rdd.setName("count_final_transformed_features")
+                final_count = final_df.count()
+        
+        
+        
+        # Clean up cached DataFrames to free memory
+        if use_loso:
+            # LOSO cleanup - individual fold DataFrames are already cleaned up in the loop
+            # Just clean up the final combined DataFrame
+            transformed_df.unpersist()
+        elif not use_loso:
+            # Non-LOSO cleanup
+            transformed_df.unpersist()
+            transformed_train_df.unpersist()
+            if transformed_test_df is not None:
+                transformed_test_df.unpersist()
+        
+        # Clean up processed subjects DataFrame
+        processed_subjects_df.unpersist()
+        
+        # Clean up temp views to prevent any accidental access
+        try:
+            spark.catalog.dropTempView("subjects_metadata")
+            spark.catalog.dropTempView("processed_subjects_temp")
+        except Exception:
+            pass  # Temp views might not exist
+            
+        # Clean up UDTF registration to prevent any accidental calls
+        try:
+            # Note: dropTempFunction is not available in all Spark versions
+            # This is a best-effort cleanup
+            pass
+        except Exception:
+            pass  # UDTF might not be registered
+            
+        # Clean up UDTF registration to prevent any accidental calls
+        try:
+            # Note: dropTempFunction is not available in all Spark versions
+            # This is a best-effort cleanup
+            pass
+        except Exception:
+            pass  # UDTF might not be registered
+        
+    else:
+        print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
+        final_df = processed_subjects_df
+        if show_intermediate_counts:
+            final_df.rdd.setName("count_final_processed_subjects")
+            final_count = final_df.count()
+        # Clean up processed subjects DataFrame when transformations are skipped
+        processed_subjects_df.unpersist()
+        
+        # Clean up temp views to prevent any accidental access
+        try:
+            spark.catalog.dropTempView("subjects_metadata")
+            spark.catalog.dropTempView("processed_subjects_temp")
+        except Exception:
+            pass  # Temp views might not exist
+
+    # ========================================
+    # FINAL SUMMARY
+    # ========================================
+    print("=" * 50)
+    print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
+    if show_intermediate_counts:
+        print(f"   📊 Total final features: {final_count}")
+    print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
+    print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
+    
+    # Add LOSO information if used
+    if transform_features_flag != 'None' and use_loso:
+        loso_metadata = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+        total_folds = loso_metadata.get('total_folds', 'unknown')
+        subjects_per_group = loso_metadata.get('subjects_per_group', 'unknown')
+        print(f"   🎯 LOSO processing: {total_folds} folds, {subjects_per_group} subjects per group")
+        print(f"   🧹 Memory cleanup: Applied after each fold to prevent memory buildup")
+    
+    print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config.get('data_input', {}).get('save_transformed', 'No') == 'Yes' else '❌ No'}")
+    print("=" * 50)
+    
+    return {"status": "completed", "message": f"processed subjects - saved_subjects:{save_processed_subjects}, transformed:{transform_features_flag != 'None'}, saved_transformed:{config.get('data_input', {}).get('save_transformed', 'No')}"}
+
+
+
+
+
+
+
+
+  # if remove_extreme_datapoints == "Yes":
     #     print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
         
     #     # Get extreme datapoint removal configuration
@@ -363,343 +805,3 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     #             print(f"   ⚠️  No valid percentile values found, skipping extreme datapoint removal")
     # else:
     #     print("ℹ️  STEP 2: SKIPPING - Extreme datapoint removal not enabled")
-
-    # ========================================
-    # STEP 3: SAVE PROCESSED SUBJECTS (if configured and not reusing)
-    # ========================================
-    save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
-    
-    if save_processed_subjects == "Yes" and not is_reusing_data:
-        print("💾 STEP 2: SAVE CONFIGURED - Saving processed subjects...")
-        # Create output directory
-        save_processed_subjects_path: Path = output_dir / "processed_subjects"
-        save_processed_subjects_path.mkdir(parents=True, exist_ok=True)
-        
-        print(f"   📁 Saving to directory: {save_processed_subjects_path}")
-        if show_intermediate_counts:
-            processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
-            print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
-
-        # Convert DenseVector to array for Ray compatibility if needed
-        # Features are dense vectors such that more transformations can be done on them
-        # if has_features_vector:
-        #     print("   🔄 Converting DenseVector to array for Ray compatibility...")
-        #     processed_subjects_df = processed_subjects_df.withColumn(
-        #         "features_array", vector_to_array(col("features"))
-        #     ).select("SubjectID", "EpochID", "Group", "features_array")
-        #     print("   ✅ Added features_array column for Ray compatibility")
-        
-        # Save the processed subjects
-        processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
-        safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
-        
-        # Save config hash for this stage
-        print("   🔐 Saving configuration hash for reproducibility...")
-        save_stage_hash(output_dir, "processed_subjects", config, processed_subjects_keys)
-        
-        print("   ✅ Successfully saved processed subjects!")
-        
-        # Show preview of saved data if configured
-        if show_intermediate_results:
-            print("   📋 Preview of saved processed subjects:")
-            processed_subjects_df.rdd.setName("processed_subjects_combined")
-            processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
-    elif save_processed_subjects == "Yes" and is_reusing_data:
-        print("💾 STEP 2: SKIPPING SAVE - Using existing processed subjects data")
-        print("   Data already exists and is being reused, no need to save again")
-    else:
-        print("⚠️  STEP 2: SAVE NOT CONFIGURED - Skipping save of processed subjects")
-        print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
-    # ========================================
-    # STEP 4: FEATURE TRANSFORMATION (always proceed since main.py already checked)
-    # ========================================
-    transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
-    
-    if transform_features_flag != 'None':
-        print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
-        if show_intermediate_counts:
-            print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
-        
-        # Check if LOSO is enabled
-        use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
-        
-        if use_loso:
-            print("🎯 LOSO (Leave-One-Subject-Out) processing enabled...")
-            loso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('loso_folds', [])
-            loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
-            
-            if not loso_folds:
-                print("❌ ERROR: LOSO folds not found in configuration")
-                raise ValueError("LOSO folds not found in configuration")
-            
-            print(f"   📊 Processing {len(loso_folds)} LOSO folds...")
-            print(f"   📈 Each fold leaves out {loso_metadata.get('subjects_per_group', 'unknown')} subjects per group")
-            
-            # Create transformed directory for LOSO
-            save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
-            if save_transformed == "Yes":
-                save_transformed_path: Path = output_dir / "transformed"
-                save_transformed_path.mkdir(parents=True, exist_ok=True)
-            
-            # Process each LOSO fold
-            all_transformed_dfs = []
-            for fold_idx, test_subject_paths in enumerate(loso_folds):
-                print(f"   🔄 Processing LOSO fold {fold_idx + 1}/{len(loso_folds)}...")
-                
-                # Extract subject IDs from test paths for directory naming
-                test_subject_ids = []
-                for test_path in test_subject_paths:
-                    subject_id = extract_subject_id(test_path)
-                    test_subject_ids.append(subject_id)
-                
-                # Create fold directory name from test subject IDs
-                fold_dir_name = "_".join(sorted(test_subject_ids))
-                print(f"      📁 Fold directory: {fold_dir_name}")
-                
-                # Create temporary config for this fold
-                fold_config = config.copy()
-                fold_config['data_leakage_prevention'] = config['data_leakage_prevention'].copy()
-                fold_config['data_leakage_prevention']['test_subjects_paths'] = test_subject_paths
-                fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split with transforms applied to training set only (faster, single split)"
-                fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
-                
-                # Apply transformations for this fold
-                try:
-                    transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, fold_config)
-                    
-                    # Combine train and test for this fold
-                    fold_transformed_df = transformed_train_df.union(transformed_test_df)
-                    fold_transformed_df.rdd.setName(f"transformed_features_loso_fold_{fold_idx}")
-                    
-                    # Save this fold if configured
-                    if save_transformed == "Yes":
-                        fold_save_path = save_transformed_path / fold_dir_name
-                        fold_save_path.mkdir(parents=True, exist_ok=True)
-                        
-                        print(f"      💾 Saving fold {fold_idx + 1} to: {fold_save_path}")
-                        
-                        # Convert DenseVector to array for Ray compatibility if needed
-                        has_features_vector_transformed = any(field.name == "features" for field in fold_transformed_df.schema.fields)
-                        if has_features_vector_transformed:
-                            fold_transformed_df = fold_transformed_df.withColumn(
-                                "features_array", vector_to_array(col("features"))
-                            ).select("SubjectID", "EpochID", "Group", "features_array")
-                        
-                        # Save the fold
-                        fold_transformed_df.rdd.setName(f"save_loso_fold_{fold_idx}_parquet")
-                        safe_parquet_write(fold_transformed_df, str(fold_save_path), f"LOSO fold {fold_idx + 1}")
-                    
-                    # Add to list for final combination
-                    all_transformed_dfs.append(fold_transformed_df)
-                    
-                    # Clean up fold-specific DataFrames
-                    transformed_train_df.unpersist()
-                    if transformed_test_df is not None:
-                        transformed_test_df.unpersist()
-                    
-                    print(f"      ✅ Completed fold {fold_idx + 1}")
-                    
-                except Exception as e:
-                    print(f"      ❌ Error processing fold {fold_idx + 1}: {e}")
-                    raise
-            
-            # Combine all folds for final output
-            if all_transformed_dfs:
-                transformed_df = all_transformed_dfs[0]
-                for fold_df in all_transformed_dfs[1:]:
-                    transformed_df = transformed_df.union(fold_df)
-                
-                transformed_df.rdd.setName("transformed_features_loso_combined")
-                transformed_df = transformed_df.cache()
-                
-                print(f"   ✅ Completed all {len(loso_folds)} LOSO folds")
-                print(f"   📊 Total transformed features: {transformed_df.count()}")
-                
-                # Save combined data if configured
-                if save_transformed == "Yes":
-                    print("💾 STEP 4: SAVE CONFIGURED - Saving combined LOSO transformed features...")
-                    
-                    # Save the combined transformed features
-                    combined_save_path = save_transformed_path / "combined"
-                    combined_save_path.mkdir(parents=True, exist_ok=True)
-                    
-                    # Convert DenseVector to array for Ray compatibility if needed
-                    has_features_vector_transformed = any(field.name == "features" for field in transformed_df.schema.fields)
-                    if has_features_vector_transformed:
-                        transformed_df = transformed_df.withColumn(
-                            "features_array", vector_to_array(col("features"))
-                        ).select("SubjectID", "EpochID", "Group", "features_array")
-                    
-                    # Save the combined data
-                    transformed_df.rdd.setName("save_combined_loso_features_parquet")
-                    safe_parquet_write(transformed_df, str(combined_save_path), "combined LOSO transformed features")
-                    
-                    # Save config hash for this stage
-                    print("   🔐 Saving configuration hash for reproducibility...")
-                    transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-                    save_stage_hash(output_dir, "transformed", config, transformed_keys)
-                    
-                    print("   ✅ Successfully saved combined LOSO transformed features!")
-                
-                # Clean up individual fold DataFrames
-                for fold_df in all_transformed_dfs:
-                    fold_df.unpersist()
-                
-                final_df = transformed_df
-                if show_intermediate_counts:
-                    final_df.rdd.setName("count_final_loso_transformed_features")
-                    final_count = final_df.count()
-            else:
-                print("❌ ERROR: No LOSO folds were processed successfully")
-                raise ValueError("No LOSO folds were processed successfully")
-        
-        else:
-            # Original non-LOSO processing
-            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config)
-            
-            # Combine train and test for final output (maintaining original behavior)
-            transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
-            transformed_df.rdd.setName("transformed_features")
-            
-            # Cache the combined DataFrame to avoid recomputation
-            transformed_df = transformed_df.cache()
-            
-            if show_intermediate_counts:
-                transformed_df.rdd.setName("count_transformed_features")
-                print(f"   Transformed features count: {transformed_df.count()}")
-                # Use cached counts from feature_transformations.py instead of recomputing
-                print(f"   Train samples: {transformed_train_df.count()}")
-                if transformed_test_df is not None:
-                    print(f"   Test samples: {transformed_test_df.count()}")
-            
-            # ========================================
-            # STEP 5: SAVE TRANSFORMED FEATURES (always save if configured)
-            # ========================================
-            save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
-            
-            if save_transformed == "Yes":
-                print("💾 STEP 4: SAVE CONFIGURED - Saving transformed features...")
-                
-                # Create output directory
-                save_transformed_path: Path = output_dir / "transformed"
-                save_transformed_path.mkdir(parents=True, exist_ok=True)
-                
-                if show_intermediate_counts:
-                    transformed_df.rdd.setName("count_transformed_features_for_save")
-                    print(f"   📊 Data shape: {transformed_df.count()} rows")
-                
-                # Convert DenseVector to array for Ray compatibility if needed
-                has_features_vector_transformed = any(field.name == "features" for field in transformed_df.schema.fields)
-                if has_features_vector_transformed:
-                    print("   🔄 Converting DenseVector to array for Ray compatibility...")
-                    transformed_df = transformed_df.withColumn(
-                        "features_array", vector_to_array(col("features"))
-                    ).select("SubjectID", "EpochID", "Group", "features_array")
-                    print("   ✅ Added features_array column for Ray compatibility")
-                
-                # Save the transformed features (combined train + test)
-                transformed_df.rdd.setName("save_transformed_features_parquet")
-                safe_parquet_write(transformed_df, str(save_transformed_path), "transformed features")
-                
-                # Save config hash for this stage
-                print("   🔐 Saving configuration hash for reproducibility...")
-                transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-                save_stage_hash(output_dir, "transformed", config, transformed_keys)
-                
-                print("   ✅ Successfully saved transformed features!")
-                
-                # Show preview of saved data if configured
-                if show_intermediate_results:
-                    print("   📋 Preview of saved transformed features:")
-                    transformed_df.rdd.setName("transformed_features")
-                    transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
-                
-            else:
-                print("⚠️  STEP 4: SAVE NOT CONFIGURED - Skipping save of transformed features")
-                print(f"   Set 'save_transformed': 'Yes' in config to save data")
-                if show_intermediate_results:
-                    print("   📋 Preview of transformed features (not saved):")
-                    transformed_df.rdd.setName("transformed_features")
-                    transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
-                
-            final_df = transformed_df
-            if show_intermediate_counts:
-                final_df.rdd.setName("count_final_transformed_features")
-                final_count = final_df.count()
-        
-        
-        
-        # Clean up cached DataFrames to free memory
-        if use_loso:
-            # LOSO cleanup is handled within the LOSO processing loop
-            pass
-        else:
-            # Original non-LOSO cleanup
-            transformed_df.unpersist()
-            transformed_train_df.unpersist()
-            if transformed_test_df is not None:
-                transformed_test_df.unpersist()
-        
-        # Clean up processed subjects DataFrame
-        processed_subjects_df.unpersist()
-        
-        # Clean up temp views to prevent any accidental access
-        try:
-            spark.catalog.dropTempView("subjects_metadata")
-            spark.catalog.dropTempView("processed_subjects_temp")
-        except Exception:
-            pass  # Temp views might not exist
-            
-        # Clean up UDTF registration to prevent any accidental calls
-        try:
-            # Note: dropTempFunction is not available in all Spark versions
-            # This is a best-effort cleanup
-            pass
-        except Exception:
-            pass  # UDTF might not be registered
-            
-        # Clean up UDTF registration to prevent any accidental calls
-        try:
-            # Note: dropTempFunction is not available in all Spark versions
-            # This is a best-effort cleanup
-            pass
-        except Exception:
-            pass  # UDTF might not be registered
-        
-    else:
-        print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
-        final_df = processed_subjects_df
-        if show_intermediate_counts:
-            final_df.rdd.setName("count_final_processed_subjects")
-            final_count = final_df.count()
-        # Clean up processed subjects DataFrame when transformations are skipped
-        processed_subjects_df.unpersist()
-        
-        # Clean up temp views to prevent any accidental access
-        try:
-            spark.catalog.dropTempView("subjects_metadata")
-            spark.catalog.dropTempView("processed_subjects_temp")
-        except Exception:
-            pass  # Temp views might not exist
-
-    # ========================================
-    # FINAL SUMMARY
-    # ========================================
-    print("=" * 50)
-    print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
-    if show_intermediate_counts:
-        print(f"   📊 Total final features: {final_count}")
-    print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
-    print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
-    
-    # Add LOSO information if used
-    if transform_features_flag != 'None' and use_loso:
-        loso_metadata = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
-        total_folds = loso_metadata.get('total_folds', 'unknown')
-        subjects_per_group = loso_metadata.get('subjects_per_group', 'unknown')
-        print(f"   🎯 LOSO processing: {total_folds} folds, {subjects_per_group} subjects per group")
-    
-    print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config.get('data_input', {}).get('save_transformed', 'No') == 'Yes' else '❌ No'}")
-    print("=" * 50)
-    
-    return {"status": "completed", "message": f"processed subjects - saved_subjects:{save_processed_subjects}, transformed:{transform_features_flag != 'None'}, saved_transformed:{config.get('data_input', {}).get('save_transformed', 'No')}"}

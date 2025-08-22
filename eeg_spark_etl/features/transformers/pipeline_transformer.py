@@ -56,6 +56,12 @@ class TrainTestSplitManager:
         
         if '1 test/1 train split' in strategy:
             self._parse_single_split_config(data_leakage_config)
+        elif 'LOSO (Leave-One-Subject-Out)' in strategy:
+            print("🎯 LOSO strategy detected - split handling will be managed by process_subjects.py")
+            # For LOSO, the actual splitting is handled by process_subjects.py
+            # We just need to ensure no additional splitting happens here
+            self.train_subjects = set()
+            self.test_subjects = set()
         else:
             print(f"⚠️  Unknown split strategy: {strategy}")
             print("   Defaulting to no split (potential data leakage)")
@@ -199,6 +205,35 @@ class TrainTestSplitManager:
         test_df = df.filter(col("SubjectID").isin(list(self.test_subjects)))
         
         return train_df, test_df
+    
+    def update_loso_fold(self, fold_idx: int, loso_folds: List[List[str]]) -> None:
+        """
+        Update train/test subjects for a specific LOSO fold.
+        
+        Args:
+            fold_idx: Index of the current LOSO fold (0-based)
+            loso_folds: List of test subject paths for each fold
+        """
+        if fold_idx >= len(loso_folds):
+            raise ValueError(f"Fold index {fold_idx} is out of range. Total folds: {len(loso_folds)}")
+        
+        # Get test subjects for this fold
+        test_subject_paths = loso_folds[fold_idx]
+        
+        # Extract subject IDs from test paths
+        test_subject_ids = set()
+        for test_path in test_subject_paths:
+            subject_id = self._extract_subject_id(test_path)
+            test_subject_ids.add(subject_id)
+        
+        # Set test subjects for this fold
+        self.test_subjects = test_subject_ids
+        
+        # All other subjects are train subjects
+        self.train_subjects = self.all_subjects - test_subject_ids
+        
+        print(f"🎯 LOSO Fold {fold_idx + 1}: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
+        print(f"   Test subjects: {sorted(self.test_subjects)}")
 
 
 class FeaturePipeline(BaseTransformer):
@@ -374,19 +409,8 @@ class FeaturePipeline(BaseTransformer):
             print("ℹ️  No transformers in pipeline - skipping fit")
             self.is_fitted = True
             return self
-    
-    def cleanup_cache(self):
-        """Clean up cached DataFrames to free memory."""
-        if hasattr(self, 'cached_data') and self.cached_data:
-            print("🧹 Cleaning up cached DataFrames...")
-            for name, df in self.cached_data.items():
-                try:
-                    df.unpersist()
-                    print(f"   ✅ Unpersisted {name}")
-                except Exception as e:
-                    print(f"   ⚠️  Could not unpersist {name}: {e}")
-            self.cached_data = {}
-            print("✅ Cache cleanup completed")
+        
+        print(f"🔧 Fitting {len(self.transformers)} transformers with caching...")
         
         # Fit each transformer in sequence on progressively transformed data
         current_df = train_df
@@ -434,6 +458,19 @@ class FeaturePipeline(BaseTransformer):
         print("✅ All transformers fitted successfully with caching")
         
         return self
+    
+    def cleanup_cache(self):
+        """Clean up cached DataFrames to free memory."""
+        if hasattr(self, 'cached_data') and self.cached_data:
+            print("🧹 Cleaning up cached DataFrames...")
+            for name, df in self.cached_data.items():
+                try:
+                    df.unpersist()
+                    print(f"   ✅ Unpersisted {name}")
+                except Exception as e:
+                    print(f"   ⚠️  Could not unpersist {name}: {e}")
+            self.cached_data = {}
+            print("✅ Cache cleanup completed")
     
     def _add_transformer(self, transformer_type: str, transformation_name: str, transformation_config: dict):
         """Add a transformer to the pipeline based on type."""
@@ -644,3 +681,13 @@ class FeaturePipeline(BaseTransformer):
                 return False
         
         return True
+    
+    def update_loso_fold(self, fold_idx: int, loso_folds: List[List[str]]) -> None:
+        """
+        Update the split manager for a specific LOSO fold.
+        
+        Args:
+            fold_idx: Index of the current LOSO fold (0-based)
+            loso_folds: List of test subject paths for each fold
+        """
+        self.split_manager.update_loso_fold(fold_idx, loso_folds)

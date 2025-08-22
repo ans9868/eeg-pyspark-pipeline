@@ -8,7 +8,7 @@ from pyspark.sql import DataFrame
 from .transformers.pipeline_transformer import FeaturePipeline
 
 
-def transform_features(df: DataFrame, config: Dict[str, Any]) -> tuple[DataFrame, DataFrame]:
+def transform_features(df: DataFrame, config: Dict[str, Any], fold_idx: int = None, loso_folds: list = None) -> tuple[DataFrame, DataFrame]:
     """
     Apply feature transformations to the DataFrame based on the config.
     
@@ -18,6 +18,8 @@ def transform_features(df: DataFrame, config: Dict[str, Any]) -> tuple[DataFrame
     Args:
         df: DataFrame containing extracted features
         config: Configuration dictionary with transformation settings
+        fold_idx: Index of the current LOSO fold (for LOSO processing)
+        loso_folds: List of test subject paths for each fold (for LOSO processing)
         
     Returns:
         Tuple of (transformed_train_df, transformed_test_df)
@@ -41,8 +43,16 @@ def transform_features(df: DataFrame, config: Dict[str, Any]) -> tuple[DataFrame
     try:
         pipeline = FeaturePipeline(config)
         
+        # Update LOSO fold if provided
+        if fold_idx is not None and loso_folds is not None:
+            print(f"🎯 Updating pipeline for LOSO fold {fold_idx + 1}...")
+            pipeline.update_loso_fold(fold_idx, loso_folds)
+        
         # Transform data with proper train/test splitting
         transformed_train_df, transformed_test_df = pipeline.fit_transform(df)
+        
+        # Clean up pipeline cache to prevent memory buildup
+        pipeline.cleanup_cache()
         
         print("✅ Feature transformations completed successfully")
         return transformed_train_df, transformed_test_df

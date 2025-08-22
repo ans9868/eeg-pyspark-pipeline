@@ -170,6 +170,7 @@ class ConfigManager:
         strategy = data_leakage_config['strategy']
         valid_strategies = [
             "1 test/1 train split with transforms applied to training set only (faster, single split)",
+            "LOSO (Leave-One-Subject-Out) - systematic cross-validation (recommended for small datasets)",
             "Transform all data together (no split - fastest, and potential data leakage)"
         ]
         
@@ -177,7 +178,33 @@ class ConfigManager:
             raise ValueError(f"Data leakage prevention strategy must be one of: {valid_strategies}")
         
         # Validate additional fields based on strategy
-        if "1 test/1 train split" in strategy:
+        if "LOSO (Leave-One-Subject-Out)" in strategy:
+            if 'use_loso' not in data_leakage_config:
+                raise ValueError("Missing use_loso flag for LOSO strategy")
+            
+            if 'loso_subjects_per_group' not in data_leakage_config:
+                raise ValueError("Missing loso_subjects_per_group for LOSO strategy")
+            
+            if 'loso_folds' not in data_leakage_config:
+                raise ValueError("Missing loso_folds for LOSO strategy")
+            
+            if 'loso_metadata' not in data_leakage_config:
+                raise ValueError("Missing loso_metadata for LOSO strategy")
+            
+            # Validate LOSO-specific fields
+            if not isinstance(data_leakage_config['use_loso'], bool):
+                raise ValueError("use_loso must be a boolean")
+            
+            if not isinstance(data_leakage_config['loso_subjects_per_group'], int):
+                raise ValueError("loso_subjects_per_group must be an integer")
+            
+            if not isinstance(data_leakage_config['loso_folds'], list):
+                raise ValueError("loso_folds must be a list")
+            
+            if not isinstance(data_leakage_config['loso_metadata'], dict):
+                raise ValueError("loso_metadata must be a dictionary")
+        
+        elif "1 test/1 train split" in strategy:
             if 'single_split_method' not in data_leakage_config:
                 raise ValueError("Missing single_split_method for 1 test/1 train split strategy")
             

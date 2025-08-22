@@ -80,6 +80,7 @@ def check_mounted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
 
 
 def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
+    print("DEPRECATED: check_raw_data is deprecated and will be removed in a future version")
     reuse_expanded: str = config["data_input"]["reuse_expanded"]
     save_expanded: str = config["data_input"]["save_expanded"]
     output_dir: str = config["project"]["output_dir"]
@@ -89,7 +90,6 @@ def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
         print(f"   Reuse Expanded: {reuse_expanded}")
         print(f"   Save Expanded: {save_expanded}")
         print(f"   Output Directory: {output_dir}")
-        print("   ⚠️  Raw data check not implemented yet")
         print("")
     
     return False
