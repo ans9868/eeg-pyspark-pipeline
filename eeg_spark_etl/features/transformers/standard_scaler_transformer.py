@@ -3,7 +3,7 @@ StandardScaler transformer using PySpark MLlib's StandardScaler.
 This transformer standardizes features by removing the mean and scaling to unit variance.
 """
 
-from typing import Any, Dict, Set
+from typing import Any, Dict, Set, Optional
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, when
 from pyspark.ml.feature import StandardScaler

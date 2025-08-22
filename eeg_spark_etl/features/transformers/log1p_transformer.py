@@ -5,7 +5,7 @@ Particularly useful for band-power/PSD features that have skewed distributions.
 """
 
 import math
-from typing import Any, Dict, Set
+from typing import Any, Dict, Set, Optional
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import udf, col, when
 from pyspark.ml.linalg import Vectors, VectorUDT
