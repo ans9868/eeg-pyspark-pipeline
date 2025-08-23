@@ -13,8 +13,52 @@ from eeg_spark_etl.features.feature_transformations import transform_features
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 from eeg_spark_etl.utils import extract_subject_id
+from pyspark.ml.feature import StringIndexer
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
+
+
+def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
+    """
+    Encode group column to numeric labels for ML training using Spark's StringIndexer.
+    
+    Args:
+        df: DataFrame with 'Group' column
+        config: Configuration dictionary
+        
+    Returns:
+        DataFrame with 'label' column added and 'Group' column preserved
+    """
+    print("🔄 Encoding groups to labels for ML training...")
+    
+    # Create StringIndexer with alphabetical ascending order
+    string_indexer = StringIndexer(
+        inputCol="Group", 
+        outputCol="label",
+        stringOrderType="alphabetAsc",  # Alphabetical ascending order
+        handleInvalid="error"  # Throw error for unseen groups
+    )
+    
+    # Fit the indexer on the data
+    print("   🔧 Fitting StringIndexer on group data...")
+    indexer_model = string_indexer.fit(df)
+    
+    # Transform the data to add labels
+    df_with_labels = indexer_model.transform(df)
+    
+    # Get the mapping for display
+    labels = indexer_model.labels
+    label_mapping = {group: idx for idx, group in enumerate(labels)}
+    
+    print(f"   ✅ Encoded {len(labels)} groups to labels: {label_mapping}")
+    print(f"   📊 Label distribution:")
+    
+    # Show label distribution
+    label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
+    for row in label_counts.collect():
+        print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
+    
+    return df_with_labels
 
 
 def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame"):
@@ -92,7 +136,7 @@ def save_transformed_data(
         print("   🔄 Converting DenseVector to array for Ray compatibility...")
         transformed_df = transformed_df.withColumn(
             "features_array", vector_to_array(col("features"))
-        ).select("SubjectID", "EpochID", "Group", "features_array")
+        ).select("SubjectID", "EpochID", "Group", "label", "features_array")
         print("   ✅ Added features_array column for Ray compatibility")
     
     # Determine save path based on strategy type
@@ -371,19 +415,29 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
-    # STEP 2: REMOVE EXTREME DATAPOINTS (if configured) # Make this into UDF?
+    # STEP 2: ENCODE GROUPS TO LABELS FOR ML
+    # ========================================
+    print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML...")
+    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config)
+    
+    if show_intermediate_results:
+        print(f"   Preview of processed subjects with labels:")
+        processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+
+    # ========================================
+    # STEP 3: REMOVE EXTREME DATAPOINTS (if configured) # Make this into UDF?
     # ========================================
     remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
     
   
 
     # ========================================
-    # STEP 3: SAVE PROCESSED SUBJECTS (if configured and not reusing)
+    # STEP 4: SAVE PROCESSED SUBJECTS (if configured and not reusing)
     # ========================================
     save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
     
     if save_processed_subjects == "Yes" and not is_reusing_data:
-        print("💾 STEP 2: SAVE CONFIGURED - Saving processed subjects...")
+        print("💾 STEP 4: SAVE CONFIGURED - Saving processed subjects...")
         # Create output directory
         save_processed_subjects_path: Path = output_dir / "processed_subjects"
         save_processed_subjects_path.mkdir(parents=True, exist_ok=True)
@@ -418,18 +472,18 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             processed_subjects_df.rdd.setName("processed_subjects_combined")
             processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
     elif save_processed_subjects == "Yes" and is_reusing_data:
-        print("💾 STEP 2: SKIPPING SAVE - Using existing processed subjects data")
+        print("💾 STEP 4: SKIPPING SAVE - Using existing processed subjects data")
         print("   Data already exists and is being reused, no need to save again")
     else:
-        print("⚠️  STEP 2: SAVE NOT CONFIGURED - Skipping save of processed subjects")
+        print("⚠️  STEP 4: SAVE NOT CONFIGURED - Skipping save of processed subjects")
         print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
     # ========================================
-    # STEP 4: FEATURE TRANSFORMATION (always proceed since main.py already checked)
+    # STEP 5: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
     transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
     
     if transform_features_flag != 'None':
-        print("🔄 STEP 3: APPLYING FEATURE TRANSFORMATIONS...")
+        print("🔄 STEP 5: APPLYING FEATURE TRANSFORMATIONS...")
         if show_intermediate_counts:
             print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
         
@@ -539,7 +593,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                 print(f"   📊 Total transformed features: {transformed_df.count()}")
                 
                 # Skip saving combined data to prevent data leakage
-                print("💾 STEP 4: SAVE CONFIGURED - Individual fold directories saved")
+                print("💾 STEP 6: SAVE CONFIGURED - Individual fold directories saved")
                 print("   ⚠️  Skipping combined LOSO directory to prevent data leakage")
                 print("   💡 Use individual fold directories for proper cross-validation")
                 
@@ -590,7 +644,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                     print(f"   Test samples: {transformed_test_df.count()}")
             
             # ========================================
-            # STEP 5: SAVE TRANSFORMED FEATURES (always save if configured)
+            # STEP 6: SAVE TRANSFORMED FEATURES (always save if configured)
             # ========================================
             # Determine strategy type for save function
             strategy = config.get('data_leakage_prevention', {}).get('strategy', 'Transform all data together')
@@ -659,7 +713,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             pass  # UDTF might not be registered
         
     else:
-        print("⚠️  STEP 3: TRANSFORMATION SKIPPED - transform_features set to 'None'")
+        print("⚠️  STEP 5: TRANSFORMATION SKIPPED - transform_features set to 'None'")
         final_df = processed_subjects_df
         if show_intermediate_counts:
             final_df.rdd.setName("count_final_processed_subjects")

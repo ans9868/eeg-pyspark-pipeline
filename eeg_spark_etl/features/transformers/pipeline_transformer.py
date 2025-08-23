@@ -309,8 +309,9 @@ class FeaturePipeline(BaseTransformer):
             'PCA (retain 95% variance)': 'PCATransformer',
             'PCA (manual count)': 'PCATransformer',
             'SVD (k components)': 'SVDTransformer',
-            'Cohen test (manual count)': 'CohenTestTransformer',
-            'Cohen test (limit to % for example 0.05)': 'CohenTestTransformer'
+            # 'Polynomial expansion': 'PolynomialExpansionTransformer', # coming soon
+            # 'Cohen test (manual count)': 'CohenTestTransformer', # coming soon
+            # 'Cohen test (limit to % for example 0.05)': 'CohenTestTransformer' # coming soon
         }
         
         # Process transformations in the order they were selected
