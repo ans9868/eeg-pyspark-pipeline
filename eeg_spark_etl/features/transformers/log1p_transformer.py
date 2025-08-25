@@ -2,6 +2,7 @@
 Log1p transformer for EEG features using PySpark.
 This transformer applies log(1+x) transformation to DenseVector features.
 Particularly useful for band-power/PSD features that have skewed distributions.
+# TODO: use https://feature-engine.trainindata.com/en/1.8.x/user_guide/transformation/YeoJohnsonTransformer.html for this
 """
 
 import math
@@ -71,6 +72,7 @@ class Log1pTransformer(BaseTransformer):
             
         Returns:
             Self for method chaining
+        # TODO: USe Yoel-johns code  OR see if there are any negative values and if so make sure add +{small number} to all values to make sure no negative values
         """
         # Use split manager to ensure we're only fitting on train data
         if self.split_manager is not None:
