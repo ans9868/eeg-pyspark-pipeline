@@ -18,7 +18,7 @@ from pyspark.ml.feature import StringIndexer
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
 
 
-def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
+def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any], show_intermediate_counts: bool = False) -> DataFrame:
     """
     Encode group column to numeric labels for ML training using Spark's StringIndexer.
     
@@ -54,10 +54,13 @@ def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any]) -> DataFrame:
     print(f"   📊 Label distribution:")
     
     # Show label distribution
-    label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
-    for row in label_counts.collect():
-        print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
+    if show_intermediate_counts:
+        label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
+        for row in label_counts.collect():
+            print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
     
+    df_with_labels = df_with_labels.drop("Group")
+
     return df_with_labels
 
 
@@ -136,7 +139,7 @@ def save_transformed_data(
         print("   🔄 Converting DenseVector to array for Ray compatibility...")
         transformed_df = transformed_df.withColumn(
             "features_array", vector_to_array(col("features"))
-        ).select("SubjectID", "EpochID", "Group", "label", "features_array")
+        ).select("SubjectID", "EpochID", "label", "features_array")
         print("   ✅ Added features_array column for Ray compatibility")
     
     # Determine save path based on strategy type
@@ -418,7 +421,7 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     # STEP 2: ENCODE GROUPS TO LABELS FOR ML
     # ========================================
     print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML...")
-    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config)
+    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config, show_intermediate_counts)
     
     if show_intermediate_results:
         print(f"   Preview of processed subjects with labels:")

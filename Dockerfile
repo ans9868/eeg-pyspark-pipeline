@@ -49,7 +49,7 @@ ENV NUMBA_DISABLE_JIT=1
 ENV MNE_LOGGING_LEVEL=WARNING
 ENV MPLCONFIGDIR=/tmp/.cache/matplotlib
 
-# Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker)
+# Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker for singularity setups)
 ENV LD_PRELOAD=/opt/bitnami/common/lib/libnss_wrapper.so
 ENV NSS_WRAPPER_PASSWD=/opt/bitnami/spark/tmp/nss_passwd
 ENV NSS_WRAPPER_GROUP=/opt/bitnami/spark/tmp/nss_group
