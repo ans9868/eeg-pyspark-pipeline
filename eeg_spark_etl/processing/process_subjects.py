@@ -1,3 +1,29 @@
+"""
+TODO: FIX LABEL ENCODING ISSUE (2025-08-26)
+===========================================
+ISSUE: Ray ML pipeline getting 0% accuracy due to label encoding problems.
+
+ROOT CAUSE: When reusing processed_subjects data, the saved DataFrame contains 
+'label' column but no 'Group' column. The encode_groups_to_labels function 
+sees existing labels and returns DataFrame as-is, but the labels may be 
+corrupted/invalid from previous runs.
+
+RECREATE: 
+- Run the pipeline normally with yes for reuse and save for processed and transformed data
+- Get ML results
+- detelte the transfromed data repostiroy
+- rerun , program will reuse the processed subjects data and get ML 0% accuracy
+
+
+SYMPTOMS:
+- All ML models get 0% accuracy
+- Debug logs show "Only one unique label found" 
+- Works when deleting ./data directory (forces fresh processing)
+
+CURRENT WORKAROUND: Delete processed_subjects directory to force fresh processing
+FUTURE FIX: Need to implement proper label validation/re-encoding logic
+"""
+
 from typing import Any, Dict, List, Tuple
 from pathlib import Path
 import os
@@ -23,45 +49,69 @@ def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any], show_intermed
     Encode group column to numeric labels for ML training using Spark's StringIndexer.
     
     Args:
-        df: DataFrame with 'Group' column
+        df: DataFrame with potential 'Group' and 'label' columns
         config: Configuration dictionary
         
     Returns:
-        DataFrame with 'label' column added and 'Group' column preserved
+        DataFrame with 'label' column (either existing or newly created)
     """
-    print("🔄 Encoding groups to labels for ML training...")
+    print("🔄 Checking for group/label encoding requirements...")
     
-    # Create StringIndexer with alphabetical ascending order
-    string_indexer = StringIndexer(
-        inputCol="Group", 
-        outputCol="label",
-        stringOrderType="alphabetAsc",  # Alphabetical ascending order
-        handleInvalid="error"  # Throw error for unseen groups
-    )
+    # Check which columns exist
+    has_group = "Group" in df.columns
+    has_label = "label" in df.columns
     
-    # Fit the indexer on the data
-    print("   🔧 Fitting StringIndexer on group data...")
-    indexer_model = string_indexer.fit(df)
-    
-    # Transform the data to add labels
-    df_with_labels = indexer_model.transform(df)
-    
-    # Get the mapping for display
-    labels = indexer_model.labels
-    label_mapping = {group: idx for idx, group in enumerate(labels)}
-    
-    print(f"   ✅ Encoded {len(labels)} groups to labels: {label_mapping}")
-    print(f"   📊 Label distribution:")
-    
-    # Show label distribution
-    if show_intermediate_counts:
-        label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
-        for row in label_counts.collect():
-            print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
-    
-    df_with_labels = df_with_labels.drop("Group")
-
-    return df_with_labels
+    if has_label and not has_group:
+        print("   ✅ Label column already exists, no Group column - returning DataFrame as-is")
+        # Add debugging to check label distribution
+        if show_intermediate_counts:
+            label_counts = df.groupBy("label").count().orderBy("label")
+            print(f"   📊 Existing label distribution:")
+            for row in label_counts.collect():
+                print(f"      Label {row['label']}: {row['count']} samples")
+        return df
+    elif not has_group and not has_label:
+        print("   ❌ ERROR: Neither 'Group' nor 'label' column found in DataFrame")
+        print(f"   📋 Available columns: {df.columns}")
+        raise ValueError("DataFrame must contain either 'Group' column for encoding or 'label' column for ML training")
+    elif has_group and not has_label:
+        print("   🔄 Group column found, no label column - encoding groups to labels...")
+        
+        # Create StringIndexer with alphabetical ascending order
+        string_indexer = StringIndexer(
+            inputCol="Group", 
+            outputCol="label",
+            stringOrderType="alphabetAsc",  # Alphabetical ascending order
+            handleInvalid="error"  # Throw error for unseen groups
+        )
+        
+        # Fit the indexer on the data
+        print("   🔧 Fitting StringIndexer on group data...")
+        indexer_model = string_indexer.fit(df)
+        
+        # Transform the data to add labels
+        df_with_labels = indexer_model.transform(df)
+        
+        # Get the mapping for display
+        labels = indexer_model.labels
+        label_mapping = {group: idx for idx, group in enumerate(labels)}
+        
+        print(f"   ✅ Encoded {len(labels)} groups to labels: {label_mapping}")
+        print(f"   📊 Label distribution:")
+        
+        # Show label distribution
+        if show_intermediate_counts:
+            label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
+            for row in label_counts.collect():
+                print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
+        
+        df_with_labels = df_with_labels.drop("Group")
+        return df_with_labels
+    else:
+        # Both Group and label columns exist
+        print("   ❌ ERROR: Both 'Group' and 'label' columns found - this is ambiguous")
+        print(f"   📋 Available columns: {df.columns}")
+        raise ValueError("DataFrame contains both 'Group' and 'label' columns - this is ambiguous. Please ensure only one exists.")
 
 
 def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame"):
@@ -418,9 +468,21 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
-    # STEP 2: ENCODE GROUPS TO LABELS FOR ML
+    # STEP 2: ENCODE GROUPS TO LABELS FOR ML (GLOBAL ENCODING)
     # ========================================
-    print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML...")
+    print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML (GLOBAL ENCODING)...")
+    
+    # If we're reusing data, we need to ensure proper label encoding
+    if is_reusing_data:
+        print("   🔄 Reusing existing data - checking label encoding...")
+        # Check if we have the Group column (needed for re-encoding)
+        if "Group" not in processed_subjects_df.columns:
+            print("   ⚠️  WARNING: No Group column found in reused data!")
+            print("   🔄 Cannot re-encode labels without Group information")
+            print("   💡 Consider deleting processed_subjects directory to force fresh processing")
+        else:
+            print("   ✅ Group column found - will re-encode labels properly")
+    
     processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config, show_intermediate_counts)
     
     if show_intermediate_results:
