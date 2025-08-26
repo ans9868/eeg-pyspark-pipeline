@@ -144,7 +144,8 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
 
 
 def save_transformed_data(
-    transformed_df: DataFrame, 
+    transformed_train_df: DataFrame, 
+    transformed_test_df: DataFrame,
     output_dir: Path, 
     config: Dict[str, Any], 
     strategy_type: str,
@@ -156,7 +157,8 @@ def save_transformed_data(
     Reusable function to save transformed data for all strategies (transform all, 1 train/1 test, LOSO).
     
     Args:
-        transformed_df: DataFrame to save
+        transformed_train_df: DataFrame with training data to save
+        transformed_test_df: DataFrame with test data to save (can be None for all_data_together)
         output_dir: Base output directory
         config: Configuration dictionary
         strategy_type: Type of strategy ('loso', 'train_test_split', 'all_data_together')
@@ -171,26 +173,42 @@ def save_transformed_data(
         print(f"   Set 'save_transformed': 'Yes' in config to save data")
         if show_intermediate_results:
             print("   📋 Preview of transformed features (not saved):")
-            transformed_df.rdd.setName("transformed_features")
-            transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+            if transformed_train_df is not None:
+                transformed_train_df.rdd.setName("transformed_train_features")
+                transformed_train_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+            if transformed_test_df is not None:
+                transformed_test_df.rdd.setName("transformed_test_features")
+                transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
         return
     
     # Create base transformed directory
     save_transformed_path: Path = output_dir / "transformed"
     save_transformed_path.mkdir(parents=True, exist_ok=True)
     
-    if show_intermediate_counts:
-        transformed_df.rdd.setName("count_transformed_features_for_save")
-        print(f"   📊 Data shape: {transformed_df.count()} rows")
+    # Helper function to convert DenseVector to array for Ray compatibility
+    def convert_for_ray_compatibility(df: DataFrame) -> DataFrame:
+        if df is None:
+            return None
+        has_features_vector = any(field.name == "features" for field in df.schema.fields)
+        if has_features_vector:
+            print("   🔄 Converting DenseVector to array for Ray compatibility...")
+            df = df.withColumn(
+                "features_array", vector_to_array(col("features"))
+            ).select("SubjectID", "EpochID", "label", "features_array")
+            print("   ✅ Added features_array column for Ray compatibility")
+        return df
     
-    # Convert DenseVector to array for Ray compatibility if needed
-    has_features_vector_transformed = any(field.name == "features" for field in transformed_df.schema.fields)
-    if has_features_vector_transformed:
-        print("   🔄 Converting DenseVector to array for Ray compatibility...")
-        transformed_df = transformed_df.withColumn(
-            "features_array", vector_to_array(col("features"))
-        ).select("SubjectID", "EpochID", "label", "features_array")
-        print("   ✅ Added features_array column for Ray compatibility")
+    # Convert both DataFrames for Ray compatibility
+    transformed_train_df = convert_for_ray_compatibility(transformed_train_df)
+    transformed_test_df = convert_for_ray_compatibility(transformed_test_df)
+    
+    if show_intermediate_counts:
+        if transformed_train_df is not None:
+            transformed_train_df.rdd.setName("count_transformed_train_features_for_save")
+            print(f"   📊 Train data shape: {transformed_train_df.count()} rows")
+        if transformed_test_df is not None:
+            transformed_test_df.rdd.setName("count_transformed_test_features_for_save")
+            print(f"   📊 Test data shape: {transformed_test_df.count()} rows")
     
     # Determine save path based on strategy type
     if strategy_type == 'loso':
@@ -201,9 +219,25 @@ def save_transformed_data(
             fold_save_path = save_transformed_path / fold_dir_name
             fold_save_path.mkdir(parents=True, exist_ok=True)
             
+            # Create train_data and test_data subdirectories
+            train_data_path = fold_save_path / "train_data"
+            test_data_path = fold_save_path / "test_data"
+            train_data_path.mkdir(parents=True, exist_ok=True)
+            test_data_path.mkdir(parents=True, exist_ok=True)
+            
             print(f"   📁 Saving LOSO fold to: {fold_save_path}")
-            transformed_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_parquet")
-            safe_parquet_write(transformed_df, str(fold_save_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')}")
+            print(f"      📁 Train data: {train_data_path}")
+            print(f"      📁 Test data: {test_data_path}")
+            
+            # Save train data
+            if transformed_train_df is not None:
+                transformed_train_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_train_parquet")
+                safe_parquet_write(transformed_train_df, str(train_data_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')} train data")
+            
+            # Save test data
+            if transformed_test_df is not None:
+                transformed_test_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
+                safe_parquet_write(transformed_test_df, str(test_data_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')} test data")
             
         elif fold_info and fold_info.get('is_loso_combined'):
             # LOSO combined: Skip saving combined directory to prevent data leakage
@@ -222,9 +256,25 @@ def save_transformed_data(
         train_test_save_path = save_transformed_path / "train_test_split"
         train_test_save_path.mkdir(parents=True, exist_ok=True)
         
+        # Create train_data and test_data subdirectories
+        train_data_path = train_test_save_path / "train_data"
+        test_data_path = train_test_save_path / "test_data"
+        train_data_path.mkdir(parents=True, exist_ok=True)
+        test_data_path.mkdir(parents=True, exist_ok=True)
+        
         print(f"   📁 Saving train/test split data to: {train_test_save_path}")
-        transformed_df.rdd.setName("save_train_test_split_features_parquet")
-        safe_parquet_write(transformed_df, str(train_test_save_path), "train/test split transformed features")
+        print(f"      📁 Train data: {train_data_path}")
+        print(f"      📁 Test data: {test_data_path}")
+        
+        # Save train data
+        if transformed_train_df is not None:
+            transformed_train_df.rdd.setName("save_train_test_split_train_features_parquet")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "train/test split train features")
+        
+        # Save test data
+        if transformed_test_df is not None:
+            transformed_test_df.rdd.setName("save_train_test_split_test_features_parquet")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "train/test split test features")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -238,9 +288,23 @@ def save_transformed_data(
         all_data_save_path = save_transformed_path / "all_data_together"
         all_data_save_path.mkdir(parents=True, exist_ok=True)
         
+        # Create train_data and test_data subdirectories
+        train_data_path = all_data_save_path / "train_data"
+        test_data_path = all_data_save_path / "test_data"
+        train_data_path.mkdir(parents=True, exist_ok=True)
+        test_data_path.mkdir(parents=True, exist_ok=True)
+        
         print(f"   📁 Saving all data together to: {all_data_save_path}")
-        transformed_df.rdd.setName("save_all_data_together_features_parquet")
-        safe_parquet_write(transformed_df, str(all_data_save_path), "all data together transformed features")
+        print(f"      📁 Train data: {train_data_path}")
+        print(f"      📁 Test data: {test_data_path} (empty for all_data_together)")
+        
+        # For all_data_together, all data goes to train_data, test_data remains empty
+        if transformed_train_df is not None:
+            transformed_train_df.rdd.setName("save_all_data_together_train_features_parquet")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features")
+        
+        # test_data directory will be empty for all_data_together strategy
+        print("   ℹ️  Test data directory left empty for all_data_together strategy")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -252,8 +316,14 @@ def save_transformed_data(
     # Show preview of saved data if configured
     if show_intermediate_results:
         print("   📋 Preview of saved transformed features:")
-        transformed_df.rdd.setName("transformed_features")
-        transformed_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+        if transformed_train_df is not None:
+            print("   📋 Train data preview:")
+            transformed_train_df.rdd.setName("transformed_train_features")
+            transformed_train_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+        if transformed_test_df is not None:
+            print("   📋 Test data preview:")
+            transformed_test_df.rdd.setName("transformed_test_features")
+            transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
 
 def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
@@ -615,7 +685,8 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                         'test_subject_ids': test_subject_ids
                     }
                     save_transformed_data(
-                        fold_transformed_df, 
+                        transformed_train_df, 
+                        transformed_test_df, 
                         output_dir, 
                         config, 
                         strategy_type='loso',
@@ -723,7 +794,8 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             
             # Save using the reusable function
             save_transformed_data(
-                transformed_df, 
+                transformed_train_df, 
+                transformed_test_df, 
                 output_dir, 
                 config, 
                 strategy_type=strategy_type,
