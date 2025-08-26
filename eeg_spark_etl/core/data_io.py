@@ -318,16 +318,37 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         if not fold_dir.exists():
             raise FileNotFoundError(f"LOSO fold directory not found: {fold_dir}")
         
-        # Load parquet files from this fold
-        parquet_files = list(fold_dir.glob("*.parquet"))
-        if not parquet_files:
-            raise FileNotFoundError(f"No parquet files found in LOSO fold directory: {fold_dir}")
+        # Load train and test data from separate subdirectories
+        train_data_dir = fold_dir / "train_data"
+        test_data_dir = fold_dir / "test_data"
         
-        # Load the first parquet file from this fold
-        parquet_file = parquet_files[0]
-        print(f"📥 Loading LOSO fold {fold_idx + 1} from: {parquet_file}")
+        if not train_data_dir.exists():
+            raise FileNotFoundError(f"Train data directory not found: {train_data_dir}")
+        if not test_data_dir.exists():
+            raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
         
-        fold_df = spark.read.parquet(str(parquet_file))
+        # Load train data
+        train_parquet_files = list(train_data_dir.glob("*.parquet"))
+        if not train_parquet_files:
+            raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
+        
+        # Load test data
+        test_parquet_files = list(test_data_dir.glob("*.parquet"))
+        if not test_parquet_files:
+            raise FileNotFoundError(f"No test parquet files found in: {test_data_dir}")
+        
+        # Load train and test DataFrames
+        train_parquet_file = train_parquet_files[0]
+        test_parquet_file = test_parquet_files[0]
+        
+        print(f"📥 Loading LOSO fold {fold_idx + 1} train data from: {train_parquet_file}")
+        print(f"📥 Loading LOSO fold {fold_idx + 1} test data from: {test_parquet_file}")
+        
+        train_df = spark.read.parquet(str(train_parquet_file))
+        test_df = spark.read.parquet(str(test_parquet_file))
+        
+        # Combine train and test for this fold
+        fold_df = train_df.union(test_df)
         all_dfs.append(fold_df)
     
     # Combine all fold DataFrames
@@ -370,16 +391,39 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
     if not expected_dir.exists():
         raise FileNotFoundError(f"Expected transformed directory does not exist: {expected_dir}")
     
-    # Load parquet files from the expected directory
-    parquet_files = list(expected_dir.glob("*.parquet"))
-    if not parquet_files:
-        raise FileNotFoundError(f"No parquet files found in {expected_dir}")
+    # Load train and test data from separate subdirectories
+    train_data_dir = expected_dir / "train_data"
+    test_data_dir = expected_dir / "test_data"
     
-    # Load the first parquet file found
-    parquet_file = parquet_files[0]
-    print(f"📥 Loading transformed data from: {parquet_file}")
+    if not train_data_dir.exists():
+        raise FileNotFoundError(f"Train data directory not found: {train_data_dir}")
+    if not test_data_dir.exists():
+        raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
     
-    return spark.read.parquet(str(parquet_file))
+    # Load train data
+    train_parquet_files = list(train_data_dir.glob("*.parquet"))
+    if not train_parquet_files:
+        raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
+    
+    # Load test data (may be empty for all_data_together strategy)
+    test_parquet_files = list(test_data_dir.glob("*.parquet"))
+    
+    # Load train DataFrame
+    train_parquet_file = train_parquet_files[0]
+    print(f"📥 Loading train data from: {train_parquet_file}")
+    train_df = spark.read.parquet(str(train_parquet_file))
+    
+    # Load test DataFrame if it exists
+    if test_parquet_files:
+        test_parquet_file = test_parquet_files[0]
+        print(f"📥 Loading test data from: {test_parquet_file}")
+        test_df = spark.read.parquet(str(test_parquet_file))
+        # Combine train and test
+        return train_df.union(test_df)
+    else:
+        print(f"📥 No test data found in: {test_data_dir}")
+        # Return only train data (for all_data_together strategy)
+        return train_df
 
 
 def check_stage_reuse_robust(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
@@ -505,9 +549,23 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any],
             if not success_flag.exists():
                 missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag)")
             else:
-                # Count parquet files in this fold
-                parquet_files = list(fold_dir.glob("*.parquet"))
-                total_parquet_files += len(parquet_files)
+                # Check for train_data and test_data subdirectories
+                train_data_dir = fold_dir / "train_data"
+                test_data_dir = fold_dir / "test_data"
+                
+                if not train_data_dir.exists():
+                    missing_folds.append(f"{fold_dir_name} (no train_data directory)")
+                elif not test_data_dir.exists():
+                    missing_folds.append(f"{fold_dir_name} (no test_data directory)")
+                else:
+                    # Count parquet files in train and test subdirectories
+                    train_parquet_files = list(train_data_dir.glob("*.parquet"))
+                    test_parquet_files = list(test_data_dir.glob("*.parquet"))
+                    
+                    if not train_parquet_files:
+                        missing_folds.append(f"{fold_dir_name} (no train parquet files)")
+                    else:
+                        total_parquet_files += len(train_parquet_files) + len(test_parquet_files)
     
     if missing_folds:
         return False, f"Missing LOSO fold directories: {', '.join(missing_folds)}"
@@ -566,10 +624,229 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
     if not success_flag.exists():
         return False, f"No _SUCCESS flag found in {expected_dir}"
     
-    # Check for parquet files
-    parquet_files = list(expected_dir.glob("*.parquet"))
-    if not parquet_files:
-        return False, f"No parquet files found in {expected_dir}"
+    # Check for train_data and test_data subdirectories
+    train_data_dir = expected_dir / "train_data"
+    test_data_dir = expected_dir / "test_data"
+    
+    if not train_data_dir.exists():
+        return False, f"Train data directory not found: {train_data_dir}"
+    if not test_data_dir.exists():
+        return False, f"Test data directory not found: {test_data_dir}"
+    
+    # Check for parquet files in train_data directory
+    train_parquet_files = list(train_data_dir.glob("*.parquet"))
+    if not train_parquet_files:
+        return False, f"No train parquet files found in {train_data_dir}"
+    
+    # Check for parquet files in test_data directory (may be empty for all_data_together)
+    test_parquet_files = list(test_data_dir.glob("*.parquet"))
     
     # All checks passed
-    return True, f"Standard transformed stage is complete ({len(parquet_files)} parquet files in {expected_dir.name})"
+    total_files = len(train_parquet_files) + len(test_parquet_files)
+    return True, f"Standard transformed stage is complete ({total_files} parquet files in {expected_dir.name} - {len(train_parquet_files)} train, {len(test_parquet_files)} test)"
+
+
+
+# This is an AI proof of concept that may be useful for loading data from a completed stage directory at some point in the future.
+
+# def load_stage_data_separate(spark: SparkSession, output_dir: Path, stage: str, config: Dict[str, Any] = None) -> Tuple[DataFrame, DataFrame]:
+#     """
+#     Load train and test data separately from a completed stage directory.
+#     Handles LOSO-specific directory structures for transformed stage.
+    
+#     Args:
+#         spark: SparkSession
+#         output_dir: Base output directory
+#         stage: Stage name
+#         config: Configuration dictionary (required for transformed stage)
+        
+#     Returns:
+#         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
+#     """
+#     stage_dir: Path = output_dir / stage
+    
+#     # Special handling for transformed stage with LOSO
+#     if stage == "transformed" and config is not None:
+#         return _load_transformed_stage_data_separate(spark, stage_dir, config)
+    
+#     # For other stages, return None for test_df since they don't have train/test splits
+#     train_df = load_stage_data(spark, output_dir, stage, config)
+#     return train_df, None
+
+
+# def _load_transformed_stage_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
+#     """
+#     Load train and test data separately from transformed stage, handling LOSO-specific directory structures.
+    
+#     Args:
+#         spark: SparkSession
+#         transformed_dir: Transformed directory path
+#         config: Configuration dictionary
+        
+#     Returns:
+#         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
+#     """
+#     # Check data leakage prevention strategy
+#     data_leakage_config = config.get('data_leakage_prevention', {})
+#     strategy = data_leakage_config.get('strategy', 'Transform all data together')
+#     use_loso = data_leakage_config.get('use_loso', False)
+    
+#     if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
+#         # LOSO strategy - load from individual fold directories
+#         return _load_loso_transformed_data_separate(spark, transformed_dir, config)
+#     else:
+#         # Non-LOSO strategy - load from standard directories
+#         return _load_standard_transformed_data_separate(spark, transformed_dir, config)
+
+
+# def _load_loso_transformed_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
+#     """
+#     Load train and test data separately from LOSO transformed stage by combining all fold directories.
+    
+#     Args:
+#         spark: SparkSession
+#         transformed_dir: Transformed directory path
+#         config: Configuration dictionary
+        
+#     Returns:
+#         Tuple of (combined_train_df, combined_test_df)
+#     """
+#     # Get LOSO configuration
+#     data_leakage_config = config.get('data_leakage_prevention', {})
+#     loso_folds = data_leakage_config.get('loso_folds', [])
+    
+#     if not loso_folds:
+#         raise ValueError("No LOSO folds found in configuration")
+    
+#     # Load data from each fold directory
+#     all_train_dfs = []
+#     all_test_dfs = []
+    
+#     for fold_idx, test_subject_paths in enumerate(loso_folds):
+#         # Extract subject IDs for directory naming
+#         from eeg_spark_etl.utils import extract_subject_id
+#         test_subject_ids = []
+#         for test_path in test_subject_paths:
+#             subject_id = extract_subject_id(test_path)
+#             test_subject_ids.append(subject_id)
+        
+#         # Create fold directory name
+#         fold_dir_name = "_".join(sorted(test_subject_ids))
+#         fold_dir = transformed_dir / fold_dir_name
+        
+#         if not fold_dir.exists():
+#             raise FileNotFoundError(f"LOSO fold directory not found: {fold_dir}")
+        
+#         # Load train and test data from separate subdirectories
+#         train_data_dir = fold_dir / "train_data"
+#         test_data_dir = fold_dir / "test_data"
+        
+#         if not train_data_dir.exists():
+#             raise FileNotFoundError(f"Train data directory not found: {train_data_dir}")
+#         if not test_data_dir.exists():
+#             raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
+        
+#         # Load train data
+#         train_parquet_files = list(train_data_dir.glob("*.parquet"))
+#         if not train_parquet_files:
+#             raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
+        
+#         # Load test data
+#         test_parquet_files = list(test_data_dir.glob("*.parquet"))
+#         if not test_parquet_files:
+#             raise FileNotFoundError(f"No test parquet files found in: {test_data_dir}")
+        
+#         # Load train and test DataFrames
+#         train_parquet_file = train_parquet_files[0]
+#         test_parquet_file = test_parquet_files[0]
+        
+#         print(f"📥 Loading LOSO fold {fold_idx + 1} train data from: {train_parquet_file}")
+#         print(f"📥 Loading LOSO fold {fold_idx + 1} test data from: {test_parquet_file}")
+        
+#         train_df = spark.read.parquet(str(train_parquet_file))
+#         test_df = spark.read.parquet(str(test_parquet_file))
+        
+#         all_train_dfs.append(train_df)
+#         all_test_dfs.append(test_df)
+    
+#     # Combine all train DataFrames
+#     if len(all_train_dfs) == 1:
+#         combined_train_df = all_train_dfs[0]
+#     else:
+#         print(f"🔄 Combining {len(all_train_dfs)} LOSO fold train DataFrames...")
+#         combined_train_df = all_train_dfs[0]
+#         for train_df in all_train_dfs[1:]:
+#             combined_train_df = combined_train_df.union(train_df)
+    
+#     # Combine all test DataFrames
+#     if len(all_test_dfs) == 1:
+#         combined_test_df = all_test_dfs[0]
+#     else:
+#         print(f"🔄 Combining {len(all_test_dfs)} LOSO fold test DataFrames...")
+#         combined_test_df = all_test_dfs[0]
+#         for test_df in all_test_dfs[1:]:
+#             combined_test_df = combined_test_df.union(test_df)
+    
+#     print(f"✅ Combined {len(loso_folds)} LOSO folds into separate train and test DataFrames")
+#     return combined_train_df, combined_test_df
+
+
+# def _load_standard_transformed_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
+#     """
+#     Load train and test data separately from standard (non-LOSO) transformed stage.
+    
+#     Args:
+#         spark: SparkSession
+#         transformed_dir: Transformed directory path
+#         config: Configuration dictionary
+        
+#     Returns:
+#         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
+#     """
+#     # Determine expected directory based on strategy
+#     data_leakage_config = config.get('data_leakage_prevention', {})
+#     strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    
+#     if '1 test/1 train split' in strategy:
+#         expected_dir = transformed_dir / "train_test_split"
+#     elif 'Transform all data together' in strategy:
+#         expected_dir = transformed_dir / "all_data_together"
+#     else:
+#         # Fallback to checking transformed directory directly
+#         expected_dir = transformed_dir
+    
+#     if not expected_dir.exists():
+#         raise FileNotFoundError(f"Expected transformed directory does not exist: {expected_dir}")
+    
+#     # Load train and test data from separate subdirectories
+#     train_data_dir = expected_dir / "train_data"
+#     test_data_dir = expected_dir / "test_data"
+    
+#     if not train_data_dir.exists():
+#         raise FileNotFoundError(f"Train data directory not found: {train_data_dir}")
+#     if not test_data_dir.exists():
+#         raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
+    
+#     # Load train data
+#     train_parquet_files = list(train_data_dir.glob("*.parquet"))
+#     if not train_parquet_files:
+#         raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
+    
+#     # Load test data (may be empty for all_data_together strategy)
+#     test_parquet_files = list(test_data_dir.glob("*.parquet"))
+    
+#     # Load train DataFrame
+#     train_parquet_file = train_parquet_files[0]
+#     print(f"📥 Loading train data from: {train_parquet_file}")
+#     train_df = spark.read.parquet(str(train_parquet_file))
+    
+#     # Load test DataFrame if it exists
+#     if test_parquet_files:
+#         test_parquet_file = test_parquet_files[0]
+#         print(f"📥 Loading test data from: {test_parquet_file}")
+#         test_df = spark.read.parquet(str(test_parquet_file))
+#         return train_df, test_df
+#     else:
+#         print(f"📥 No test data found in: {test_data_dir}")
+#         # Return only train data (for all_data_together strategy)
+#         return train_df, None
