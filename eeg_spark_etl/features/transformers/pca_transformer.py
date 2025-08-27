@@ -108,8 +108,20 @@ class PCATransformer(BaseTransformer):
         )
         
         # Get feature dimension from first row
-        sample_features = train_df.select("features").first()[0]
+        first_row = train_df.select("features").first()
+        if first_row is None:
+            raise ValueError("❌ No data found in training DataFrame. Please check if the DataFrame is empty or if the 'features' column exists.")
+        
+        sample_features = first_row[0]
+        if sample_features is None:
+            raise ValueError("❌ 'features' column contains NULL values. Please check your data preprocessing.")
+        
         feature_dim = len(sample_features.toArray())
+        if feature_dim == 0:
+            raise ValueError("❌ Feature vector is empty (0 dimensions). Please check your feature extraction.")
+        
+        print(f"   Feature dimension: {feature_dim}")
+        print(f"   Training samples: {train_df.count()}")
         
         # Determine number of components for PCA
         if self.pca_mode == 'variance':

@@ -45,10 +45,13 @@ class TrainTestSplitManager:
         data_leakage_config = self.config.get('data_leakage_prevention', {})
         strategy = data_leakage_config.get('strategy', 'Transform all data together')
         
+        print(f"🔍 SplitManager: Strategy = '{strategy}'")
+        
         # If no split strategy, all subjects are train (no test set)
         if 'Transform all data together' in strategy:
             print("⚠️  WARNING: No train/test split configured - potential data leakage!")
             print("   All subjects will be used for both training and testing")
+            print("   This means transformers will fit on the same data they transform")
             return
         
         # Get all subjects from config
@@ -195,8 +198,29 @@ class TrainTestSplitManager:
         Returns:
             Tuple of (train_df, test_df)
         """
+        print(f"🔍 SplitManager: DataFrame has {df.count()} rows")
+        print(f"🔍 SplitManager: DataFrame columns: {df.columns}")
+        
         if not self.train_subjects and not self.test_subjects:
             # No split configured, return same DataFrame for both
+            print("⚠️  No train/test split configured - using same data for both train and test")
+            print(f"   This may cause data leakage but allows transformers to fit on all data")
+            
+            # Validate that DataFrame has data
+            row_count = df.count()
+            if row_count == 0:
+                raise ValueError("❌ DataFrame is empty! Cannot proceed with transformation.")
+            
+            # Check if features column exists
+            if "features" not in df.columns:
+                raise ValueError("❌ 'features' column not found in DataFrame. Available columns: " + ", ".join(df.columns))
+            
+            # Check if features column has data
+            features_sample = df.select("features").first()
+            if features_sample is None:
+                raise ValueError("❌ 'features' column is empty or contains no data.")
+            
+            print(f"✅ Using all {row_count} samples for both training and testing")
             return df, df
         
         # Validate that we have training subjects
@@ -213,6 +237,8 @@ class TrainTestSplitManager:
         
         train_df = df.filter(col("SubjectID").isin(list(self.train_subjects)))
         test_df = df.filter(col("SubjectID").isin(list(self.test_subjects)))
+        
+        print(f"📊 Split result: {train_df.count()} train samples, {test_df.count()} test samples")
         
         return train_df, test_df
     

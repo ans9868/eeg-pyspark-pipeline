@@ -211,8 +211,7 @@ def main() -> None:
         )
         return
 
-    # Get Spark session
-    spark: SparkSession = get_spark_session(config)
+
 
     # Pass config to process_subjects via function parameters
     print("\n🔄 Passing config to process_subjects via function parameters...")
@@ -253,7 +252,8 @@ def main() -> None:
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
 
-    # Process subjects (this will handle processed_subjects stage internally)
+    # Process subjects with spark (this will handle processed_subjects stage internally)
+    spark: SparkSession = get_spark_session(config)
     spark_start_time: float = time.time()
     result: Dict[str, str] = process_subjects(spark, config_manager)
 

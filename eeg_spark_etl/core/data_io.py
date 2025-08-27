@@ -544,19 +544,23 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any],
         if not fold_dir.exists():
             missing_folds.append(fold_dir_name)
         else:
-            # Check for _SUCCESS flag in fold directory
-            success_flag = fold_dir / "_SUCCESS"
-            if not success_flag.exists():
-                missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag)")
+            # Check for train_data and test_data subdirectories
+            train_data_dir = fold_dir / "train_data"
+            test_data_dir = fold_dir / "test_data"
+            
+            if not train_data_dir.exists():
+                missing_folds.append(f"{fold_dir_name} (no train_data directory)")
+            elif not test_data_dir.exists():
+                missing_folds.append(f"{fold_dir_name} (no test_data directory)")
             else:
-                # Check for train_data and test_data subdirectories
-                train_data_dir = fold_dir / "train_data"
-                test_data_dir = fold_dir / "test_data"
+                # Check for _SUCCESS flags in train_data and test_data subdirectories
+                train_success_flag = train_data_dir / "_SUCCESS"
+                test_success_flag = test_data_dir / "_SUCCESS"
                 
-                if not train_data_dir.exists():
-                    missing_folds.append(f"{fold_dir_name} (no train_data directory)")
-                elif not test_data_dir.exists():
-                    missing_folds.append(f"{fold_dir_name} (no test_data directory)")
+                if not train_success_flag.exists():
+                    missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in train_data)")
+                elif not test_success_flag.exists():
+                    missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in test_data)")
                 else:
                     # Count parquet files in train and test subdirectories
                     train_parquet_files = list(train_data_dir.glob("*.parquet"))
@@ -564,11 +568,13 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any],
                     
                     if not train_parquet_files:
                         missing_folds.append(f"{fold_dir_name} (no train parquet files)")
+                    elif not test_parquet_files:
+                        missing_folds.append(f"{fold_dir_name} (no test parquet files)")
                     else:
                         total_parquet_files += len(train_parquet_files) + len(test_parquet_files)
     
     if missing_folds:
-        return False, f"Missing LOSO fold directories: {', '.join(missing_folds)}"
+        return False, f"Missing LOSO fold directories or incomplete data: {', '.join(missing_folds)}"
     
     if total_parquet_files == 0:
         return False, "No parquet files found in any LOSO fold directories"
@@ -619,11 +625,6 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
     if not expected_dir.exists():
         return False, f"Expected directory does not exist: {expected_dir}"
     
-    # Check for _SUCCESS flag
-    success_flag = expected_dir / "_SUCCESS"
-    if not success_flag.exists():
-        return False, f"No _SUCCESS flag found in {expected_dir}"
-    
     # Check for train_data and test_data subdirectories
     train_data_dir = expected_dir / "train_data"
     test_data_dir = expected_dir / "test_data"
@@ -632,6 +633,18 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
         return False, f"Train data directory not found: {train_data_dir}"
     if not test_data_dir.exists():
         return False, f"Test data directory not found: {test_data_dir}"
+    
+    # Check for _SUCCESS flags in train_data and test_data subdirectories
+    train_success_flag = train_data_dir / "_SUCCESS"
+    test_success_flag = test_data_dir / "_SUCCESS"
+    
+    if not train_success_flag.exists():
+        return False, f"No _SUCCESS flag found in train_data directory: {train_data_dir}"
+    
+    # For all_data_together strategy, test_data might be empty, so don't require _SUCCESS flag
+    if 'Transform all data together' not in strategy:
+        if not test_success_flag.exists():
+            return False, f"No _SUCCESS flag found in test_data directory: {test_data_dir}"
     
     # Check for parquet files in train_data directory
     train_parquet_files = list(train_data_dir.glob("*.parquet"))
@@ -643,7 +656,8 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
     
     # All checks passed
     total_files = len(train_parquet_files) + len(test_parquet_files)
-    return True, f"Standard transformed stage is complete ({total_files} parquet files in {expected_dir.name} - {len(train_parquet_files)} train, {len(test_parquet_files)} test)"
+    strategy_name = expected_dir.name if expected_dir != transformed_dir else "transformed"
+    return True, f"Standard transformed stage is complete ({total_files} parquet files in {strategy_name} - {len(train_parquet_files)} train, {len(test_parquet_files)} test)"
 
 
 

@@ -22,6 +22,27 @@ SYMPTOMS:
 
 CURRENT WORKAROUND: Delete processed_subjects directory to force fresh processing
 FUTURE FIX: Need to implement proper label validation/re-encoding logic
+
+TODO: FIX EMPTY DATAFRAME ISSUE WHEN LOADING DATA (2025-01-27)
+=============================================================
+ISSUE: DataFrame is empty when loading processed_subjects data back up for transformation.
+
+ROOT CAUSE: When reusing processed_subjects data, the load_stage_data function 
+may be returning an empty DataFrame, causing the transformation pipeline to fail.
+
+SYMPTOMS:
+- "DataFrame is empty! Cannot proceed with transformation" error
+- Occurs in "Transform all data together" mode just have processed subjects data but not transformed data with reuse flags
+- Happens when reusing existing processed_subjects data
+
+POTENTIAL CAUSES:
+1. Data loading issue in load_stage_data function
+2. Schema mismatch between saved and loaded data
+3. Parquet file corruption or incomplete writes
+4. Memory issues during data loading
+
+CURRENT WORKAROUND: Delete processed_subjects directory to force fresh processing
+FUTURE FIX: Add robust data validation in load_stage_data and better error handling
 """
 
 from typing import Any, Dict, List, Tuple
@@ -145,10 +166,10 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
 
 def save_transformed_data(
     transformed_train_df: DataFrame, 
-    transformed_test_df: DataFrame,
     output_dir: Path, 
     config: Dict[str, Any], 
     strategy_type: str,
+    transformed_test_df: DataFrame = None,
     fold_info: Dict[str, Any] = None,
     show_intermediate_results: bool = False,
     show_intermediate_counts: bool = False
@@ -672,12 +693,6 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                         loso_folds=loso_folds
                     )
                     
-
-                    
-                    # Combine train and test for this fold
-                    fold_transformed_df = transformed_train_df.union(transformed_test_df)
-                    fold_transformed_df.rdd.setName(f"transformed_features_loso_fold_{fold_idx}")
-                    
                     # Save this fold using the reusable function
                     fold_info = {
                         'is_loso_fold': True,
@@ -686,17 +701,14 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                     }
                     save_transformed_data(
                         transformed_train_df, 
-                        transformed_test_df, 
                         output_dir, 
                         config, 
                         strategy_type='loso',
+                        transformed_test_df=transformed_test_df,
                         fold_info=fold_info,
                         show_intermediate_results=show_intermediate_results,
                         show_intermediate_counts=show_intermediate_counts
                     )
-                    
-                    # Add to list for final combination
-                    all_transformed_dfs.append(fold_transformed_df)
                     
                     # Clean up fold-specific DataFrames
                     transformed_train_df.unpersist()
@@ -716,48 +728,24 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
                     print(f"      ❌ Error processing fold {fold_idx + 1}: {e}")
                     raise
             
-            # Combine all folds for final output
-            if all_transformed_dfs:
-                transformed_df = all_transformed_dfs[0]
-                for fold_df in all_transformed_dfs[1:]:
-                    transformed_df = transformed_df.union(fold_df)
-                
-                transformed_df.rdd.setName("transformed_features_loso_combined")
-                transformed_df = transformed_df.cache()
-                
-                print(f"   ✅ Completed all {len(loso_folds)} LOSO folds")
-                print(f"   📊 Total transformed features: {transformed_df.count()}")
-                
-                # Skip saving combined data to prevent data leakage
-                print("💾 STEP 6: SAVE CONFIGURED - Individual fold directories saved")
-                print("   ⚠️  Skipping combined LOSO directory to prevent data leakage")
-                print("   💡 Use individual fold directories for proper cross-validation")
-                
-                # Save config hash for this stage
-                print("   🔐 Saving configuration hash for reproducibility...")
-                transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-                save_stage_hash(output_dir, "transformed", config, transformed_keys)
-                
-                # Clean up individual fold DataFrames
-                print("   🧹 Cleaning up individual fold DataFrames...")
-                for fold_idx, fold_df in enumerate(all_transformed_dfs):
-                    try:
-                        fold_df.unpersist()
-                        print(f"      ✅ Unpersisted fold {fold_idx + 1} DataFrame")
-                    except Exception as e:
-                        print(f"      ⚠️  Could not unpersist fold {fold_idx + 1} DataFrame: {e}")
-                
-                final_df = transformed_df
-                if show_intermediate_counts:
-                    final_df.rdd.setName("count_final_loso_transformed_features")
-                    final_count = final_df.count()
-                
-                # LOSO processing completed successfully - skip non-LOSO processing
-                print("✅ LOSO processing completed - skipping non-LOSO processing")
-                
-            else:
-                print("❌ ERROR: No LOSO folds were processed successfully")
-                raise ValueError("No LOSO folds were processed successfully")
+            # All LOSO folds completed - no need to combine since each fold is saved separately
+            print(f"   ✅ Completed all {len(loso_folds)} LOSO folds")
+            print("💾 STEP 6: SAVE CONFIGURED - Individual fold directories saved")
+            print("   ✅ Each fold saved in separate directory with train/test splits")
+            print("   💡 Use individual fold directories for proper cross-validation")
+            
+            # Save config hash for this stage
+            print("   🔐 Saving configuration hash for reproducibility...")
+            transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+            save_stage_hash(output_dir, "transformed", config, transformed_keys)
+            
+            # Set final_df to None since we don't have a combined DataFrame
+            final_df = None
+            if show_intermediate_counts:
+                print("   📊 Individual fold directories saved - no combined DataFrame")
+            
+            # LOSO processing completed successfully - skip non-LOSO processing
+            print("✅ LOSO processing completed - skipping non-LOSO processing")
         
         elif not use_loso:
             # Original non-LOSO processing (only when use_loso is False)
@@ -795,10 +783,10 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
             # Save using the reusable function
             save_transformed_data(
                 transformed_train_df, 
-                transformed_test_df, 
                 output_dir, 
                 config, 
                 strategy_type=strategy_type,
+                transformed_test_df=transformed_test_df,
                 fold_info=None,  # Not LOSO, so no fold info
                 show_intermediate_results=show_intermediate_results,
                 show_intermediate_counts=show_intermediate_counts
@@ -814,8 +802,8 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         # Clean up cached DataFrames to free memory
         if use_loso:
             # LOSO cleanup - individual fold DataFrames are already cleaned up in the loop
-            # Just clean up the final combined DataFrame
-            transformed_df.unpersist()
+            # No combined DataFrame to clean up since each fold is saved separately
+            print("   🧹 LOSO cleanup: Individual fold DataFrames already cleaned up")
         elif not use_loso:
             # Non-LOSO cleanup
             transformed_df.unpersist()
@@ -870,8 +858,10 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
     # ========================================
     print("=" * 50)
     print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
-    if show_intermediate_counts:
-        print(f"   📊 Total final features: {final_count}")
+    if show_intermediate_counts and final_df is not None:
+        print(f"   📊 Total final features: {final_df.count()}")
+    elif show_intermediate_counts and final_df is None and use_loso:
+        print(f"   📊 Individual fold directories saved - no combined count")
     print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
     print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
     
