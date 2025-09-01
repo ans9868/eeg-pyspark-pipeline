@@ -42,6 +42,7 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 COPY ./eeg_spark_etl/ ./eeg_spark_etl/
 COPY ./main.py /app/main.py
+COPY ./config_handler_temp.py /app/config_handler.py
 
 # Set environment variables for Numba/MNE compatibility in Docker
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
