@@ -8,7 +8,8 @@ from typing import Any, Dict, List, NoReturn, Optional
 import yaml
 from pyspark.sql import SparkSession
 
-from eeg_spark_etl.core.config_loader import ConfigManager, load_config
+# Import the unified config handler (both files are in /app directory in container)
+from config_handler import UnifiedConfigHandler
 from eeg_spark_etl.core.data_io import (
     check_mounted_data,
     check_stage_reuse_robust,
@@ -18,6 +19,7 @@ from eeg_spark_etl.core.session_builder import get_spark_session
 from eeg_spark_etl.processing.process_subjects import process_subjects
 
 # Removed global_broadcast_config - now using function parameter passing
+# Updated to use unified config handler from config-handler.py
 
 
 def create_stage_directories(output_dir: Path) -> None:
@@ -27,7 +29,7 @@ def create_stage_directories(output_dir: Path) -> None:
     Args:
         output_dir: The output directory path where stage directories will be created
     """
-    stages: List[str] = ["raw", "processed_subjects", "transformed"]
+    stages: List[str] = ["processed_subjects", "transformed"]
 
     print(f"📁 Creating stage directories...")
     for stage in stages:
@@ -82,35 +84,35 @@ def create_output_directory(config: Dict[str, Any]) -> str:
 def validate_loso_config(config: Dict[str, Any]) -> None:
     """
     Validate LOSO configuration to ensure it doesn't leave out all subjects.
-    
+
     Args:
         config: Configuration dictionary
-        
+
     Raises:
         ValueError: If LOSO configuration would leave no training subjects
     """
     # Check if LOSO is enabled
     data_leakage_config = config.get("data_leakage_prevention", {})
     strategy = data_leakage_config.get("strategy", "")
-    
+
     if "LOSO" not in strategy:
         return  # Not LOSO, no validation needed
-    
+
     # Check if LOSO folds are configured
     loso_folds = data_leakage_config.get("loso_folds", [])
     if not loso_folds:
         return  # No folds configured, validation will happen later
-    
+
     # Get data input groups to calculate total subjects
     data_input_config = config.get("data_input", {})
     groups = data_input_config.get("groups", {})
-    
+
     if not groups:
         return  # No groups configured, validation will happen later
-    
+
     # Calculate total subjects
     total_subjects = sum(len(paths) for paths in groups.values())
-    
+
     # Check each fold to ensure it doesn't leave out all subjects
     for fold_idx, fold_subjects in enumerate(loso_folds):
         if len(fold_subjects) >= total_subjects:
@@ -120,8 +122,10 @@ def validate_loso_config(config: Dict[str, Any]) -> None:
                 f"This would leave no training subjects, preventing transformers from fitting. "
                 f"Please ensure at least one subject remains for training."
             )
-    
-    print(f"✅ LOSO configuration validation passed: {len(loso_folds)} folds, {total_subjects} total subjects")
+
+    print(
+        f"✅ LOSO configuration validation passed: {len(loso_folds)} folds, {total_subjects} total subjects"
+    )
 
 
 def copy_config_to_output(config_path: str, output_path: str) -> None:
@@ -184,10 +188,14 @@ def main() -> None:
     )
     args: argparse.Namespace = parser.parse_args()
 
-    # Initialize ConfigManager and load config
+    # Initialize UnifiedConfigHandler and load config
     try:
-        config_manager = ConfigManager(args.config)
-        config = config_manager.get_raw_config()  # For backward compatibility
+        config_handler = UnifiedConfigHandler(args.config)
+        config = config_handler.get_raw_config()  # For backward compatibility
+        
+        # Validate all configuration sections upfront
+        config_handler.validate_all_sections()
+        
     except FileNotFoundError:
         print(
             f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder"
@@ -195,6 +203,9 @@ def main() -> None:
         return
     except yaml.YAMLError as e:
         print(f"Error parsing config file: {e}")
+        return
+    except ValueError as e:
+        print(f"❌ Configuration validation failed: {e}")
         return
 
     # Validate LOSO configuration if applicable
@@ -210,8 +221,6 @@ def main() -> None:
             "Error: Some data paths are not accessible. Please check the configuration."
         )
         return
-
-
 
     # Pass config to process_subjects via function parameters
     print("\n🔄 Passing config to process_subjects via function parameters...")
@@ -255,7 +264,7 @@ def main() -> None:
     # Process subjects with spark (this will handle processed_subjects stage internally)
     spark: SparkSession = get_spark_session(config)
     spark_start_time: float = time.time()
-    result: Dict[str, str] = process_subjects(spark, config_manager)
+    result: Dict[str, str] = process_subjects(spark, config)
 
     print(f"Processing result: {result}")
 

@@ -347,24 +347,23 @@ def save_transformed_data(
             transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
 
-def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[str, str]:
+def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
     Handles processed_subjects stage and transformation stage.
     Main.py already checked for existing transformed data, so this will always proceed to transformation.
     """
-    # Use passed config_manager directly
+    # Use passed config directly (validation already done in main.py)
     
-    if config_manager is not None:
-        print("✅ process_subjects: Using passed ConfigManager")
-        print(f"   📋 ConfigManager project: {config_manager.project_name}")
-        config = config_manager.get_raw_config()
+    if config is not None:
+        print("✅ process_subjects: Using passed config dict")
+        print(f"   📋 Config project: {config.get('project', {}).get('name', 'unknown')}")
     else:
-        print("❌ No config_manager provided to process_subjects")
-        raise ValueError("ConfigManager is required - cannot proceed")
+        print("❌ No config provided to process_subjects")
+        raise ValueError("Config is required - cannot proceed")
     
-    # Validate configuration first
-    print("🔧 Validating configuration...")
+    # No need to validate configuration - it was validated in main.py
+    print("🔧 Configuration already validated in main.py")
     
     # Get output directory and project info
     project_config: Dict[str, Any] = config.get('project', {})
@@ -519,9 +518,9 @@ def process_subjects(spark: SparkSession, config_manager: Any = None) -> Dict[st
         
         # Create UDTF with the appropriate schema and expected electrodes
         if output_format == "ml":
-            ProcessSubjectUDTF = make_process_subject_udtf(config_manager, schema, channel_names)
+            ProcessSubjectUDTF = make_process_subject_udtf(config, schema, channel_names)
         else:
-            ProcessSubjectUDTF = make_process_subject_udtf(config_manager, schema)
+            ProcessSubjectUDTF = make_process_subject_udtf(config, schema)
         
         # Update the initial schema for the DataFrame
         initial_schema = schema

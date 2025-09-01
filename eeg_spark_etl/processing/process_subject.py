@@ -5,6 +5,7 @@ from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import Row, StructType
 from pyspark.sql.functions import udtf
 from eeg_spark_etl.core.schema_definition import get_feature_schema
+import os
 
 
 from eeg_spark_etl.processing.process_epoch import process_epoch
@@ -12,89 +13,11 @@ from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash
 
 
 
-def check_config(subject_id: str, config_manager: Any, file_path: str) -> Dict[str, Any]:
-    """
-    Validates and extracts configuration parameters for subject processing.
-    
-    Args:
-        subject_id: ID of the subject being processed
-        config_manager: ConfigManager instance containing configuration
-        file_path: Path to the EEG file for this subject
-        
-    Returns:
-        Dictionary containing validated config parameters
-        
-    Raises:
-        ValueError: If required config parameters are missing or invalid
-    """
-    try:
-        # Use the provided file path directly
-        subject_file_path = file_path
-        
-        # Validate that the file exists
-        if not Path(subject_file_path).exists():
-            raise ValueError(f"File not found: {subject_file_path}")
-        
-        # Get config from config_manager
-        config = config_manager.get_raw_config()
-        
-        # Preprocessing settings
-        preprocessing_config = config.get('preprocessing', {})
-        window_size = preprocessing_config.get('window_size', 3.0)
-        sliding_window = preprocessing_config.get('sliding_window', 0.5)
-        reject_by_annotation_str = preprocessing_config.get('reject_by_annotation', 'Yes')
-        reject_by_annotation = reject_by_annotation_str == 'Yes'
-        
-        # Epoch rejection settings
-        use_epoch_rejection = preprocessing_config.get('use_epoch_rejection', 'No') == 'Yes'
-        epoch_rejection_config = preprocessing_config.get('epoch_rejection', {})
-        
-        if preprocessing_config.get('sliding_window', 0.5) > 0.95:
-            raise ValueError("Sliding window must be less than 0.95")
-        # Feature extraction settings
-        feature_config = config.get('feature_extraction', {})
-        method = feature_config.get('method', 'Welch (default)')
-        
-        # Get display settings from config
-        show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
-        show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
-        
-        # Output settings
-        project_config = config.get('project', {})
-        project_name = project_config.get('name', 'eeg_pipeline')
-        base_output_dir = project_config.get('output_dir', './data')
-        output_dir = Path(base_output_dir) / project_name
-        
-        # Return validated config parameters
-        return {
-            'subject_file_path': subject_file_path,
-            'window_size': window_size,
-            'sliding_window': sliding_window,
-            'reject_by_annotation': reject_by_annotation,
-            'use_epoch_rejection': use_epoch_rejection,
-            'epoch_rejection_config': epoch_rejection_config,
-            'method': method,
-            'show_intermediate_results': show_intermediate_results,
-            'show_intermediate_counts': show_intermediate_counts,
-            'project_name': project_name,
-            'output_dir': output_dir
-        }
-        
-    except KeyError as e:
-        raise ValueError(f"Missing required config parameter: {e}")
-    except Exception as e:
-        raise ValueError(f"Error parsing config: {e}")
-
-
-# Deprecated ProcessSubjectUDTF class removed - use make_process_subject_udtf() factory function instead
-
-
-# Old test code removed - use make_process_subject_udtf() factory function approach
 
 # Factory function that returns a UDTF class with config
-def make_process_subject_udtf(config_manager, schema: StructType, expected_electrodes: Optional[List[str]] = None):
+def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expected_electrodes: Optional[List[str]] = None):
     """
-    Factory function that creates a ProcessSubjectUDTF class with the given config_manager and schema.
+    Factory function that creates a ProcessSubjectUDTF class with the given config and schema.
     This allows us to pass config via closure pattern and schema as parameter.
     """
     @udtf(returnType=schema)
@@ -102,12 +25,12 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
         def __init__(self):
             import threading
             import os
-            self.config_manager = config_manager  # ✔️ accessed via closure
+            self.config = config  # ✔️ accessed via closure
             self.expected_electrodes = expected_electrodes  # Pass expected electrodes
             thread_id = threading.get_ident()
             process_id = os.getpid()
             print(f"✅ ProcessSubjectUDTF: Using config from closure [PID: {process_id}, Thread: {thread_id}]")
-            print(f"   📋 ConfigManager project: {self.config_manager.project_name}")
+            print(f"   📋 Config project: {self.config.get('project', {}).get('name', 'unknown')}")
             if expected_electrodes:
                 print(f"   🧠 Expected electrodes: {len(expected_electrodes)} channels")
         
@@ -123,15 +46,12 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
             file_path = row["Path"]
             
             # Get config from closure
-            config = self.config_manager.get_raw_config()
+            config = self.config
             
-            # Validate config for this subject
-            config_params = check_config(subject_id, self.config_manager, file_path)
-            
-            # Process the subject and yield features
-            yield from self._process_single_subject(subject_id, group, file_path, config_params, config)
+            # Process the subject and yield features (config already validated in main.py)
+            yield from self._process_single_subject(subject_id, group, file_path, config)
         
-        def _process_single_subject(self, subject_id: str, group: str, file_path: str, config_params: dict, config: dict) -> Iterator[Row]:
+        def _process_single_subject(self, subject_id: str, group: str, file_path: str, config: dict) -> Iterator[Row]:
             """Helper method to process a single subject"""
             show_intermediate_results = config.get('feature_extraction', {}).get('show_intermediate_results', 'No') == 'Yes'
             show_intermediate_counts = config.get('feature_extraction', {}).get('show_intermediate_counts', 'No') == 'Yes'
@@ -158,26 +78,41 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                 sfreq = raw.info['sfreq']
                 
                 # Remove boundary events by marking them as BAD_boundary
-                if config_params['reject_by_annotation']:
+                reject_by_annotation = config.get('preprocessing', {}).get('reject_by_annotation', 'Yes') == 'Yes'
+                if reject_by_annotation:
                     for i, desc in enumerate(raw.annotations.description):
                         if 'boundary' in desc:
                             raw.annotations.description[i] = 'BAD_boundary'
                 
 
                 # Create epochs with sliding window
-                step_size = config_params['window_size'] - (config_params['sliding_window'] * config_params['window_size'])
-                start_times = np.arange(0, raw.times[-1] - config_params['window_size'], step_size)
+                try:
+                    window_size = config.get('preprocessing', {}).get('window_size')
+                    sliding_window = config.get('preprocessing', {}).get('sliding_window')
+                except Exception as e:
+                    raise ValueError(f"❌ Error getting window size or sliding window for subject {subject_id}: {e}")
+                
+                step_size = window_size - (sliding_window * window_size)
+                start_times = np.arange(0, raw.times[-1] - window_size, step_size)
                 events = np.array([[int(t * sfreq), 0, 1] for t in start_times])
                 
                 # Prepare epoch rejection parameters if enabled
                 reject_dict = None
                 flat_dict = None
                 
-                if config_params['use_epoch_rejection']:
+                use_epoch_rejection = config.get('preprocessing', {}).get('use_epoch_rejection', 'No') == 'Yes'
+                if use_epoch_rejection:
                     print(f"   🔍 Configuring epoch rejection for {subject_id}...")
-                    rejection_config = config_params['epoch_rejection_config']
-                    reject_threshold = rejection_config.get('reject', 800.0)  # Default 800 μV
-                    flat_threshold = rejection_config.get('flat', 0.1)  # Default 0.1 μV
+                    epoch_rejection_config = config.get('preprocessing', {}).get('epoch_rejection', {})
+                    try:
+                        reject_threshold = epoch_rejection_config.get('reject', 800.0)  # Default 800 μV
+                    except Exception as e:
+                        raise ValueError(f"❌ Error getting reject threshold for subject {subject_id}: {e}")
+                    try:
+                        flat_threshold = epoch_rejection_config.get('flat', 0.1)  # Default 0.1 μV
+                    except Exception as e:
+                        raise ValueError(f"❌ Error getting flat threshold for subject {subject_id}: {e}")
+                    flat_threshold = epoch_rejection_config.get('flat', 0.1)  # Default 0.1 μV
                     
                     # Convert to MNE format (microvolts to volts)
                     reject_dict = {'eeg': reject_threshold * 1e-6}  # Convert μV to V
@@ -190,9 +125,9 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                 # Create epochs
                 # TODO allow baselien detrend and preload = false as options in config
                 epochs = mne.Epochs(
-                    raw, events, event_id=1, tmin=0, tmax=config_params['window_size'],
+                    raw, events, event_id=1, tmin=0, tmax=window_size,
                     baseline=None, detrend=None, preload=True, verbose=False,
-                    reject_by_annotation=config_params['reject_by_annotation'],
+                    reject_by_annotation=reject_by_annotation,
                     reject=reject_dict,
                     flat=flat_dict
                 )
@@ -253,3 +188,64 @@ def make_process_subject_udtf(config_manager, schema: StructType, expected_elect
                     print(f"   ⚠️  No features extracted from UDTF")
     
     return ProcessSubjectUDTF
+
+
+# DEPRECATED: check_config function - config validation now happens upfront in main.py
+# All config parameters are accessed directly from the validated config dict
+"""
+def check_config(subject_id: str, config: Dict[str, Any], file_path: str) -> Dict[str, Any]:
+    '''
+    Check and extract configuration parameters for a subject.
+    
+    Args:
+        subject_id: Subject identifier
+        config: Configuration dictionary (already validated in main.py)
+        file_path: Path to the subject's EEG file
+        
+    Returns:
+        Dictionary containing configuration parameters
+    '''
+    # Get preprocessing settings from config
+    preprocessing_config = config.get('preprocessing', {})
+    window_size = preprocessing_config.get('window_size', 3.0)
+    sliding_window = preprocessing_config.get('sliding_window', 0.5)
+    reject_by_annotation = preprocessing_config.get('reject_by_annotation', 'Yes') == 'Yes'
+    downsampling = preprocessing_config.get('downsampling', None)
+    normalize_psd = preprocessing_config.get('normalize_psd', 'Yes') == 'Yes'
+    
+    # Get epoch rejection settings from config
+    use_epoch_rejection = preprocessing_config.get('use_epoch_rejection', 'No') == 'Yes'
+    epoch_rejection_config = preprocessing_config.get('epoch_rejection', {})
+    
+    # Get frequency bands from config
+    bands = preprocessing_config.get('bands', {})
+    
+    # Get feature extraction method from config
+    feature_config = config.get('feature_extraction', {})
+    method = feature_config.get('method', 'welch')
+    
+    # Get selected features from config
+    features = feature_config.get('features', {})
+    
+    # Get output format from config
+    output_format = feature_config.get('output_format', 'analysis')
+    
+    # Validate file exists
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"EEG file not found: {file_path}")
+    
+    # Return configuration parameters
+    return {
+        'window_size': window_size,
+        'sliding_window': sliding_window,
+        'reject_by_annotation': reject_by_annotation,
+        'downsampling': downsampling,
+        'normalize_psd': normalize_psd,
+        'use_epoch_rejection': use_epoch_rejection,
+        'epoch_rejection_config': epoch_rejection_config,
+        'bands': bands,
+        'method': method,
+        'features': features,
+        'output_format': output_format
+    }
+"""

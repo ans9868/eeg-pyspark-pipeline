@@ -2,7 +2,7 @@
 Utility modules for feature transformations.
 """
 
-# Note: TransformationConfigParser functionality has been moved to ConfigManager
-# in eeg_spark_etl.core.config_loader for better organization.
+# Note: Configuration management is now handled by the unified config handler
+# in the root config_handler.py file for better organization and centralized validation.
 
 __all__: list[str] = []

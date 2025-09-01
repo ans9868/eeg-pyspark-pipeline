@@ -21,6 +21,9 @@ wheels/
 *.egg
 MANIFEST
 
+# config
+config-handler-temp.py
+
 # PyInstaller
 *.manifest
 *.spec
