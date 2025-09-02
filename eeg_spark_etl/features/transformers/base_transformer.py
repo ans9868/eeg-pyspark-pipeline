@@ -1,5 +1,14 @@
 """
 Base transformer class for EEG feature transformations.
+
+Transforms fall into two mathmatical categories:
+1. Dimensionality reduction: This is a transformation that reduces the number of features.
+2. Scaling: This is a transformation that scales the features.
+
+Transforms fall into two computational categories:
+1. Natively supported by Spark's dense vector features: These have built in support for Spark's dense vector features.
+2. Not natively supported by Spark's dense vector features: These do not have built in support for Spark's dense vector features.
+This requires changing the dense vectors into pandas dataframes, do the transformation and then back to dense vectors.
 """
 
 from typing import Any, Dict, Tuple, Optional, List
@@ -108,6 +117,7 @@ class BaseTransformer:
         """
         return True
     
+    # this is needed for transfomrations that reduce the number of features (dimensionality reduction)
     def get_feature_dimension(self, df: DataFrame) -> int:
         """
         Get the dimension of the features vector in the DataFrame.

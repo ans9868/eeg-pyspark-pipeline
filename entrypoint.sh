@@ -27,7 +27,10 @@ echo "[ENTRYPOINT] Current user context: $CURRENT_USER (UID: $CURRENT_UID)"
 
 # *checking and setting the user context*
 
-# So there is a 
+# So there is a file storage program called hadoop in spark which we are not using but it is required to use spark
+# Hadoop checks if there is a user name set for the current user and if not it will crash (the username has to be a string)
+# So below is a bunch of code to ensure that the user name is set to spark for hadoop
+
 # Set USER environment variable based on actual user for UnixPrincipal compatibility
 # First check if USER is already set and valid (important for HPC systems)
 if [ -n "$USER" ] && [ "$USER" != "unknown" ]; then

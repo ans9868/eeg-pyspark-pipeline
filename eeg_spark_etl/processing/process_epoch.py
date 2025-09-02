@@ -10,7 +10,18 @@ import numpy as np
 def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None, group: Optional[str] = None) -> Iterator[Row]:
     """
     Processes a single epoch and yields feature data matching the schema.
+    This is done inside a spark worker. This function is called by process_subject which is a UDTF called by process_subjects.
+
+    Data Flow Architecture:
+    ┌─────────────────┐     ┌──────────────────┐    ┌──────────────────┐
+    │  process_epoch  │ ->  │ process_subject  │ -> │ process_subjects │
+    │ (Spark Worker)  │     │ (Spark Worker)   │    │ (Spark Driver)   │
+    │returns denseVector    │returns dataFrame |    │ returns dataFrame│
+    └─────────────────┘     └──────────────────┘    └──────────────────┘
     
+    Each epoch is processed independently, extracting frequency-domain features using PSD computation.
+    The function yields feature vectors that are collected by the calling UDTF.
+
     Args:
         epoch_id: ID of the epoch being processed
         subject_id: ID of the subject
@@ -76,7 +87,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     # Process based on output format
     if output_format == "ml":
         yield from process_epoch_ml(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features, group)
-    else:  # analysis format
+    else:  # analysis format (long table)
         yield from process_epoch_analysis(epoch_id, subject_id, epoch_data, epoch_psd_data, freqs, freq_bands, channel_names, selected_features, group)
 
 def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epoch_psd_data: np.ndarray, 
@@ -208,4 +219,3 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
         features=features_vector
     )
     yield feature_row
-

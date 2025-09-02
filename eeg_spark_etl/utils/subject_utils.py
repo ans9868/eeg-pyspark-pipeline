@@ -5,7 +5,7 @@ Utility functions for subject-related operations in the EEG PySpark pipeline.
 import os
 from typing import Optional
 
-
+# TODO: do this with mne.bids (I didn't know this existed until recently, it will automate this process with a few lines of code)
 def extract_subject_id(file_path: str) -> str:
     """
     Extract subject ID from a file path using a two-step approach:

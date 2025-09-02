@@ -11,7 +11,7 @@ build-no-cache: clean-config-handler copy-config-handler
 	docker build --no-cache -t $(IMAGE_NAME):$(TAG) .
 	$(MAKE) clean-config-handler
 
-# Copy the real config-handler.py from parent directory (resolve symlink)
+# Copy the real config-handler.py from parent directory (resolve symlink since symlink doesn't work in docker build)
 copy-config-handler:
 	@echo "📋 Copying unified config-handler.py to build context..."
 	cp ./config_handler.py ./config_handler_temp.py
@@ -19,7 +19,6 @@ copy-config-handler:
 
 # Clean up config handler
 clean-config-handler:
-	@echo "🧹 Cleaning config handler..."
 	@rm -f ./config_handler_temp.py
 	@echo "✅ Config handler cleaned"
 

@@ -53,6 +53,13 @@ def generate_ml_schema(channel_names: List[str], config: Dict[str, Any]) -> Stru
     ])
 
 
+# DEPRECATED - may bring back in the future. 
+
+'''
+This here creates the name for the columns for the features table.
+ This was implemented before using Spark dense vector for feature transformations.
+'''
+
 
 # def generate_ml_schema(channel_names: List[str], config: Dict[str, Any]) -> StructType:
 #     """

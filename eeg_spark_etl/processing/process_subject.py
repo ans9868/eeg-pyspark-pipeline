@@ -19,6 +19,15 @@ def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expect
     """
     Factory function that creates a ProcessSubjectUDTF class with the given config and schema.
     This allows us to pass config via closure pattern and schema as parameter.
+
+    A UDTF is a user defined table function in spark. It is used to create a dataframe in a distributed manner.
+
+    This function executes on the spark worker.
+    It is in a wrapper function to allow the creation of the UDTF class which needs to be registered with spark.
+
+    __init__: Initializes the UDTF class with the given config and schema.
+    eval: Evaluates the UDTF class with the given row.
+
     """
     @udtf(returnType=schema)
     class ProcessSubjectUDTF:
@@ -123,7 +132,7 @@ def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expect
                     print(f"   ℹ️  Epoch rejection disabled for {subject_id}")
                 
                 # Create epochs
-                # TODO allow baselien detrend and preload = false as options in config
+                # TODO allow baseline, detrend and preload = false as options in config-maker.py
                 epochs = mne.Epochs(
                     raw, events, event_id=1, tmin=0, tmax=window_size,
                     baseline=None, detrend=None, preload=True, verbose=False,
@@ -140,8 +149,9 @@ def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expect
             # Process each epoch
             print(f"🔄 Processing {len(epochs)} epochs for subject {subject_id}...")
             
-            # TODO: Performance optimization for large datasets
+            # Developer notes: Performance optimization for large datasets
             # - Add batch processing (e.g., process 100 epochs at a time) to reduce memory pressure
+                # -  this would require splititng up the raw .set files into smaller files.
             # - Add memory-efficient epoch creation (preload=False for large datasets)
             # - Add configurable performance settings (batch_size, large_dataset_threshold, memory_efficient)
             # - Consider vectorized feature computation to reduce per-epoch overhead
@@ -174,7 +184,9 @@ def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expect
                     print(f"⚠️  Error processing epoch {epoch_id} for subject {subject_id}: {e}")
                     continue
             
-            # UDTF complete
+            # UDTF completes when all epochs have been processed for a subject.
+
+
             if show_intermediate_counts:
                 if feature_count > 0:
                     print(f"   ✅ Extracted {feature_count} features from {len(epochs)} epochs")

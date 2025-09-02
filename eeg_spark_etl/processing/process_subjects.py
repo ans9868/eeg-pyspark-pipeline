@@ -1,50 +1,3 @@
-"""
-TODO: FIX LABEL ENCODING ISSUE (2025-08-26)
-===========================================
-ISSUE: Ray ML pipeline getting 0% accuracy due to label encoding problems.
-
-ROOT CAUSE: When reusing processed_subjects data, the saved DataFrame contains 
-'label' column but no 'Group' column. The encode_groups_to_labels function 
-sees existing labels and returns DataFrame as-is, but the labels may be 
-corrupted/invalid from previous runs.
-
-RECREATE: 
-- Run the pipeline normally with yes for reuse and save for processed and transformed data
-- Get ML results
-- detelte the transfromed data repostiroy
-- rerun , program will reuse the processed subjects data and get ML 0% accuracy
-
-
-SYMPTOMS:
-- All ML models get 0% accuracy
-- Debug logs show "Only one unique label found" 
-- Works when deleting ./data directory (forces fresh processing)
-
-CURRENT WORKAROUND: Delete processed_subjects directory to force fresh processing
-FUTURE FIX: Need to implement proper label validation/re-encoding logic
-
-TODO: FIX EMPTY DATAFRAME ISSUE WHEN LOADING DATA (2025-01-27)
-=============================================================
-ISSUE: DataFrame is empty when loading processed_subjects data back up for transformation.
-
-ROOT CAUSE: When reusing processed_subjects data, the load_stage_data function 
-may be returning an empty DataFrame, causing the transformation pipeline to fail.
-
-SYMPTOMS:
-- "DataFrame is empty! Cannot proceed with transformation" error
-- Occurs in "Transform all data together" mode just have processed subjects data but not transformed data with reuse flags
-- Happens when reusing existing processed_subjects data
-
-POTENTIAL CAUSES:
-1. Data loading issue in load_stage_data function
-2. Schema mismatch between saved and loaded data
-3. Parquet file corruption or incomplete writes
-4. Memory issues during data loading
-
-CURRENT WORKAROUND: Delete processed_subjects directory to force fresh processing
-FUTURE FIX: Add robust data validation in load_stage_data and better error handling
-"""
-
 from typing import Any, Dict, List, Tuple
 from pathlib import Path
 import os
@@ -530,14 +483,14 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
         # Create temp view for subjects (no config column needed)
         subjects_metadata_df.createOrReplaceTempView("subjects_metadata")
         
-        # Execute SQL with TABLE pattern
         sql_query = """
         -- Process subjects using UDTF for EEG feature extraction
         -- Config is passed via wrapper function to UDTF, not as a DataFrame column
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
         
-        print(f"   🔍 SQL Query: {sql_query}")
+        # ! Execute the UDTF (ProcessSubjectUDTF) with TABLE pattern
+        # when this calls the UDTF it will call the spark workes to complete this task
         processed_subjects_df = spark.sql(sql_query)
         processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
         
@@ -580,11 +533,11 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
         processed_subjects_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
     # ========================================
-    # STEP 3: REMOVE EXTREME DATAPOINTS (if configured) # Make this into UDF?
+    # STEP 3: REMOVE EXTREME DATAPOINTS (if configured) 
+    #  DEPRECATED: need to find a way to do this with spark dense vectors. Old method is at the bottom of the file.
     # ========================================
-    remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
+    # remove_extreme_datapoints: str = config.get('preprocessing', {}).get('remove_extreme_datapoints', 'No')
     
-  
 
     # ========================================
     # STEP 4: SAVE PROCESSED SUBJECTS (if configured and not reusing)
@@ -602,15 +555,6 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
             processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
             print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
 
-        # Convert DenseVector to array for Ray compatibility if needed
-        # Features are dense vectors such that more transformations can be done on them
-        # if has_features_vector:
-        #     print("   🔄 Converting DenseVector to array for Ray compatibility...")
-        #     processed_subjects_df = processed_subjects_df.withColumn(
-        #         "features_array", vector_to_array(col("features"))
-        #     ).select("SubjectID", "EpochID", "Group", "features_array")
-        #     print("   ✅ Added features_array column for Ray compatibility")
-        
         # Save the processed subjects
         processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
         safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
@@ -796,8 +740,6 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
                 final_df.rdd.setName("count_final_transformed_features")
                 final_count = final_df.count()
         
-        
-        
         # Clean up cached DataFrames to free memory
         if use_loso:
             # LOSO cleanup - individual fold DataFrames are already cleaned up in the loop
@@ -863,11 +805,7 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
 
 
 
-
-
-
-
-# DEPRECATED - may include in the future a way ot removing extreme datapoints
+# DEPRECATED - may include in the future a way of removing extreme datapoints
   # if remove_extreme_datapoints == "Yes":
     #     print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
         

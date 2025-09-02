@@ -69,7 +69,6 @@ class TrainTestSplitManager:
             print(f"⚠️  Unknown split strategy: {strategy}")
             print("   Defaulting to no split (potential data leakage)")
         
-        # TODO: make it such that rest of config setup works here too
     
     def _extract_all_subjects(self):
         """Extract all subject IDs from the configuration."""
@@ -535,7 +534,7 @@ class FeaturePipeline(BaseTransformer):
                 k=transformation_config.get('svd_components', 10),
                 compute_u=transformation_config.get('svd_compute_u', False)
             ),
-            'CohenTestTransformer': lambda: self._create_cohen_test_transformer(transformation_name)
+            # 'CohenTestTransformer': lambda: self._create_cohen_test_transformer(transformation_name)
         }
         
         # Dictionary mapping transformer types to their display names
@@ -548,7 +547,7 @@ class FeaturePipeline(BaseTransformer):
             'NormalizerTransformer': "📏 Adding NormalizerTransformer",
             'PCATransformer': "🔍 Adding PCATransformer",
             'SVDTransformer': "🔍 Adding SVDTransformer",
-            'CohenTestTransformer': "🔬 Adding CohenTestTransformer (not yet implemented)"
+            # 'CohenTestTransformer': "🔬 Adding CohenTestTransformer (not yet implemented)"
         }
         
         # Check if transformer type is supported

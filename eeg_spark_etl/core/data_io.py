@@ -660,8 +660,11 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
     return True, f"Standard transformed stage is complete ({total_files} parquet files in {strategy_name} - {len(train_parquet_files)} train, {len(test_parquet_files)} test)"
 
 
-
-# This is an AI proof of concept that may be useful for loading data from a completed stage directory at some point in the future.
+"""
+Developer notes: 
+This is an AI proof of concept that may be useful for loading data from a completed stage directory.
+At some point it may be used but may be useful in the future when we do spark machine learning if the data is very large.
+"""
 
 # def load_stage_data_separate(spark: SparkSession, output_dir: Path, stage: str, config: Dict[str, Any] = None) -> Tuple[DataFrame, DataFrame]:
 #     """

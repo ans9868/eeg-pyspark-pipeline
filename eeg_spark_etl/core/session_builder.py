@@ -2,11 +2,17 @@ import os
 from typing import Any, Dict
 
 from pyspark.sql import SparkSession
-
+"""
+This is the entry point for the Spark session. It builds and returns the spark session.
+"""
 
 def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     """
     Builds and returns a Spark session with verbose logging and strict configuration checks.
+    args:
+        config: The config dictionary.
+    returns:
+        SparkSession: The Spark session.
     """
     print("🚀 Building PySpark session...")
     
@@ -26,6 +32,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
     current_user = os.getenv('USER')
     
     # First check if USER is already set and valid (important for HPC systems)
+    # This is important for Hadoop which is required for spark. Hadoop requires a user name to be set which is not always the case in HPC systems.
     if current_user and current_user != 'unknown':
         print(f"🚀 USER already set to '{current_user}', using for Java user.name and '{username}' for Hadoop operations")
         java_user_name = current_user
@@ -52,7 +59,8 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
 
-        # Fix Hadoop Security and file permissions issues
+        # ! Everything below here is to fix Hadoop Security and file permissions issues. 
+        # ? Maybe not all of it is needed but I don't want to remove it and the whole house of cards would fall apart.
         .config("spark.hadoop.fs.permissions.umask-mode", "022")
         .config("spark.sql.warehouse.dir", "/tmp/spark-warehouse")
         .config("spark.sql.hive.metastore.warehouse.dir", "/tmp/spark-warehouse")
@@ -138,32 +146,10 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
         .config("spark.hadoop.fs.hdfs.impl.disable.cache", "true")
         .config("spark.hadoop.fs.file.impl.disable.cache", "true")
         .config("spark.hadoop.fs.raw.impl.disable.cache", "true")
-        # Centralized Spark/java configurations - all Spark settings in one place
-        # Note: spark.jars.ivy is configured in spark-submit command, not here
     )
     
     spark = builder.getOrCreate()
     
-    # Configure logging to reduce verbose output
-    # print("🔧 Configuring logging levels...")
-    # # Suppress specific verbose loggers
-    
-    # logging.getLogger("org.apache.spark.sql.execution.columnar.DefaultCachedBatchSerializer").setLevel(logging.ERROR)
-    # logging.getLogger("org.apache.spark.sql.execution.columnar").setLevel(logging.WARN)
-    
-    # Add the package directory to Python path for all executor processes
-    # Even in local mode with multiple cores, Spark spawns executor processes that need the modules
-
-    # This is not working, so we're using PYTHONPATH instead
-    # print("🚀 Adding Python package to Spark context for executor access")
-    # try:
-    #         # Enable legacy support for adding directories with addPyFile (required for Spark 4.0)
-    #     .config("spark.sql.legacy.addSingleFileInAddFile", "false")
-    #     spark.sparkContext.addPyFile("/app/eeg_spark_etl")
-    #     print("   ✅ Package directory distributed to executor processes")
-    # except Exception as e:
-    #     print(f"   ⚠️ Failed to add package directory: {e}")
-    #     print("   🚀 Falling back to PYTHONPATH-only approach")
     
     print("   ✅ PYTHONPATH configured for executors")
     
