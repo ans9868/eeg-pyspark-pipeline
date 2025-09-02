@@ -6,6 +6,7 @@ echo "[ENTRYPOINT] creating the .ivy2 folder and running the start command"
 mkdir -p "/tmp/.ivy2"
 
 # Set spark environment variables for better container compatibility
+# personal notes and reminders for myself:
 # export SPARK_HOME=/opt/spark
 # export PATH=$SPARK_HOME/bin:$PATH
 # export PYTHONPATH=$SPARK_HOME/python:$PYTHONPATH
@@ -26,6 +27,7 @@ echo "[ENTRYPOINT] Current user context: $CURRENT_USER (UID: $CURRENT_UID)"
 
 # *checking and setting the user context*
 
+# So there is a 
 # Set USER environment variable based on actual user for UnixPrincipal compatibility
 # First check if USER is already set and valid (important for HPC systems)
 if [ -n "$USER" ] && [ "$USER" != "unknown" ]; then

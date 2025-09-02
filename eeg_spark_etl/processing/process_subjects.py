@@ -820,22 +820,6 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
         except Exception:
             pass  # Temp views might not exist
             
-        # Clean up UDTF registration to prevent any accidental calls
-        try:
-            # Note: dropTempFunction is not available in all Spark versions
-            # This is a best-effort cleanup
-            pass
-        except Exception:
-            pass  # UDTF might not be registered
-            
-        # Clean up UDTF registration to prevent any accidental calls
-        try:
-            # Note: dropTempFunction is not available in all Spark versions
-            # This is a best-effort cleanup
-            pass
-        except Exception:
-            pass  # UDTF might not be registered
-        
     else:
         print("⚠️  STEP 5: TRANSFORMATION SKIPPED - transform_features set to 'None'")
         final_df = processed_subjects_df
@@ -883,7 +867,7 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
 
 
 
-
+# DEPRECATED - may include in the future a way ot removing extreme datapoints
   # if remove_extreme_datapoints == "Yes":
     #     print("🔄 STEP 2: REMOVING EXTREME DATAPOINTS...")
         
