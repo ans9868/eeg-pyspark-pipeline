@@ -159,6 +159,8 @@ def spectral_entropy(psd_data: np.ndarray) -> float:
     
     Returns:
         float: Spectral entropy
+    
+    # !NA values are possible especially across bands ! not sure why
     """
     # Normalize PSD to create a probability distribution
     psd_norm = psd_data / np.sum(psd_data)

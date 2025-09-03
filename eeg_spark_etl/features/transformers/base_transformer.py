@@ -6,9 +6,9 @@ Transforms fall into two mathmatical categories:
 2. Scaling: This is a transformation that scales the features.
 
 Transforms fall into two computational categories:
-1. Natively supported by Spark's dense vector features: These have built in support for Spark's dense vector features.
-2. Not natively supported by Spark's dense vector features: These do not have built in support for Spark's dense vector features.
-This requires changing the dense vectors into pandas dataframes, do the transformation and then back to dense vectors.
+1. Natively supported by Spark's dense vector features: These have built in support for Spark's dense vector features. Faster and more efficient. Limited to spark.ml library.
+2. Not natively supported by Spark's dense vector features: These do not have built in support for Spark's dense vector features. 
+This requires changing the dense vectors into arrays, do the transformation and then back to dense vectors. Slower and less efficient. Can be used with any library.
 """
 
 from typing import Any, Dict, Tuple, Optional, List

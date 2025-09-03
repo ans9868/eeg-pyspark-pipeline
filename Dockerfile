@@ -3,12 +3,15 @@ FROM bitnami/spark:4.0.0
 
 WORKDIR /app
 
+# ? So why is there so much code here setting user context? 
+# Spark can use a distributed file system called Hadoop which requires a unix user with a string username. This is super difficult to setup across all systems so there is a lot of code to ensure that singularity, docker, or on HPC it will work... 
+
 # Install Python dependencies first (changes less frequently)
 USER root
 COPY ./requirements/docker.txt requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 
-# Create spark user and group properly in the system (do this early for caching)
+# Create spark user and group properly in the system 
 RUN groupadd -g 1001 spark && \
     useradd -u 1001 -g spark -m -s /bin/bash -d /opt/bitnami/spark spark
 
@@ -29,7 +32,7 @@ RUN mkdir -p /opt/bitnami/spark/tmp && \
     chmod -R 755 /tmp/numba_cache && \
     chmod -R 755 /tmp/.cache/matplotlib
 
-# Create nss_wrapper files for both Docker (user spark) and Singularity (user 0/root scenarios)
+# Create nss_wrapper files for both Docker (user spark) and Singularity (user 0/root scenarios) refer to comment above with the '?' for explaination
 RUN echo "spark:x:1001:1001:Spark User:/opt/bitnami/spark:/bin/bash" > /opt/bitnami/spark/tmp/nss_passwd && \
     echo "root:x:0:0:Root User:/root:/bin/bash" >> /opt/bitnami/spark/tmp/nss_passwd && \
     echo "spark:x:1001:" > /opt/bitnami/spark/tmp/nss_group && \
@@ -50,12 +53,11 @@ ENV NUMBA_DISABLE_JIT=1
 ENV MNE_LOGGING_LEVEL=WARNING
 ENV MPLCONFIGDIR=/tmp/.cache/matplotlib
 
-# Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker for singularity setups)
+# Set LD_PRELOAD for nss_wrapper (required for proper user/group resolution in Docker for singularity setups) refer to comment above with the '?' for explaination
 ENV LD_PRELOAD=/opt/bitnami/common/lib/libnss_wrapper.so
 ENV NSS_WRAPPER_PASSWD=/opt/bitnami/spark/tmp/nss_passwd
 ENV NSS_WRAPPER_GROUP=/opt/bitnami/spark/tmp/nss_group
 
-# should copy the conf file here i think
 
 # Use non-root Spark user - may not work with HPC systems and so we're using the entrypoint.sh to set the user correctly
 USER spark

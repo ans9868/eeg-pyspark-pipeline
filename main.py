@@ -23,12 +23,13 @@ from eeg_spark_etl.processing.process_subjects import process_subjects
 
 
 def create_stage_directories(output_dir: Path) -> None:
-    """
-    Create all stage directories for the pipeline.
+    """Create all stage directories for the pipeline.
 
-    Args:
-        output_dir: The output directory path where stage directories will be created
-    """
+    Parameters
+    ----------
+    output_dir : Path
+        The output directory path where stage directories will be created
+    """    
     stages: List[str] = ["processed_subjects", "transformed"]
 
     print(f"📁 Creating stage directories...")
@@ -40,19 +41,23 @@ def create_stage_directories(output_dir: Path) -> None:
 
 
 def create_output_directory(config: Dict[str, Any]) -> str:
-    """
-    Create output directory structure based on config.
+    """Create output directory structure based on config.
 
-    Args:
-        config: Configuration dictionary containing project settings
+    Parameters
+    ----------
+    config : Dict[str, Any]
+        Configuration dictionary containing project settings
 
-    Returns:
+    Returns
+    -------
+    str
         The created output path as a string
 
-    Raises:
-        PermissionError: If directory creation fails due to permissions
-        Exception: If directory creation fails for other reasons
-    """
+    Raises
+    ------
+    PermissionError: If directory creation fails due to permissions
+    Exception: If directory creation fails for other reasons
+    """    
     # Get project info from config
     project_config: Dict[str, Any] = config.get("project", {})
     project_name: str = project_config.get("name", "eeg_pipeline")
@@ -82,15 +87,23 @@ def create_output_directory(config: Dict[str, Any]) -> str:
 
 
 def validate_loso_config(config: Dict[str, Any]) -> None:
-    """
-    Validate LOSO configuration to ensure it doesn't leave out all subjects.
+    """Validate the LOSO configuration to ensure it doens't leave out all subjects.
 
-    Args:
-        config: Configuration dictionary
+    Parameters
+    ----------
+    config : Dict[str, Any]
+        Configuration dictionary containing project settings
 
-    Raises:
-        ValueError: If LOSO configuration would leave no training subjects
-    """
+    Returns
+    -------
+    None
+        _description_
+
+    Raises
+    ------
+    ValueError
+        If LOSO configuration would leave no training subjects
+    """    
     # Check if LOSO is enabled
     data_leakage_config = config.get("data_leakage_prevention", {})
     strategy = data_leakage_config.get("strategy", "")
@@ -129,13 +142,15 @@ def validate_loso_config(config: Dict[str, Any]) -> None:
 
 
 def copy_config_to_output(config_path: str, output_path: str) -> None:
-    """
-    Copy the config file to the output directory for record keeping.
+    """Copy the config file to the output directory for record keeping.
 
-    Args:
-        config_path: Path to the source configuration file
-        output_path: Path to the output directory where config will be copied
-    """
+    Parameters
+    ----------
+    config_path : str
+        Path to the source configuration file
+    output_path : str
+        Path to the output directory where config will be copied
+    """    
     config_file: Path = Path(config_path)
     output_dir: Path = Path(output_path)
 
@@ -179,7 +194,10 @@ def main() -> None:
     6. Otherwise, runs the PySpark processing pipeline
     7. Reports execution time and results
     """
+    # 1. PIPELINE INITIALIZATION & TIMING
     abs_start_time: float = time.time()
+    
+    # 2. COMMAND LINE ARGUMENT PARSING
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
         description="EEG Full Pipeline"
     )
@@ -188,7 +206,7 @@ def main() -> None:
     )
     args: argparse.Namespace = parser.parse_args()
 
-    # Initialize UnifiedConfigHandler and load config
+    # 3. CONFIGURATION LOADING & VALIDATION
     try:
         config_handler = UnifiedConfigHandler(args.config)
         config = config_handler.get_raw_config()  # For backward compatibility
@@ -208,23 +226,23 @@ def main() -> None:
         print(f"❌ Configuration validation failed: {e}")
         return
 
-    # Validate LOSO configuration if applicable
+    # 4. LOSO CONFIGURATION VALIDATION
     try:
         validate_loso_config(config)
     except ValueError as e:
         print(f"❌ Configuration validation failed: {e}")
         return
 
-    # Check that paths in config exist and are accessible using data_io
+    # 5. DATA ACCESSIBILITY CHECK
     if not check_mounted_data(config):
         print(
             "Error: Some data paths are not accessible. Please check the configuration."
         )
         return
 
-    # Pass config to process_subjects via function parameters
-    print("\n🔄 Passing config to process_subjects via function parameters...")
-
+    # 6. OUTPUT DIRECTORY SETUP
+    print("\n🔄 Setting up output directory structure...")
+    
     # Create output directory structure
     try:
         output_path: str = create_output_directory(config)
@@ -238,7 +256,7 @@ def main() -> None:
     # Copy config file to output directory for record keeping
     copy_config_to_output(args.config, output_path)
 
-    # Check for existing transformed data (final output)
+    # 7. DATA REUSE VALIDATION
     output_dir: Path = Path(output_path)
 
     # Check if transformed data already exists using robust checking
@@ -261,6 +279,9 @@ def main() -> None:
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
 
+    # 8. SPARK PROCESSING EXECUTION
+    print("\n🚀 Initializing Spark and processing subjects...")
+    
     # Process subjects with spark (this will handle processed_subjects stage internally)
     spark: SparkSession = get_spark_session(config)
     spark_start_time: float = time.time()
@@ -268,6 +289,7 @@ def main() -> None:
 
     print(f"Processing result: {result}")
 
+    # 9. PIPELINE COMPLETION & CLEANUP
     spark_end_time: float = time.time()
 
     print(

@@ -15,6 +15,11 @@ mkdir -p "/tmp/.ivy2"
 # Singularity: USER=root (UID 0) -> HADOOP_USER_NAME=spark (but USER=root for UnixPrincipal)
 echo "[ENTRYPOINT] Spark 4.0.0"
 
+# ? why is there so much code setting up the user context?
+# So there is a file storage program called hadoop in spark which we are not using but it is required to use spark
+# Hadoop checks if there is a user name set for the current user and if not it will crash (the username has to be a string)
+# So below is a bunch of code to ensure that the user name is set to spark for hadoop
+
 # Always use 'spark' for Hadoop operations regardless of container runtime
 export HADOOP_USER_NAME="spark"
 
@@ -27,9 +32,6 @@ echo "[ENTRYPOINT] Current user context: $CURRENT_USER (UID: $CURRENT_UID)"
 
 # *checking and setting the user context*
 
-# So there is a file storage program called hadoop in spark which we are not using but it is required to use spark
-# Hadoop checks if there is a user name set for the current user and if not it will crash (the username has to be a string)
-# So below is a bunch of code to ensure that the user name is set to spark for hadoop
 
 # Set USER environment variable based on actual user for UnixPrincipal compatibility
 # First check if USER is already set and valid (important for HPC systems)
