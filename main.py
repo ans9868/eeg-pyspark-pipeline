@@ -29,7 +29,7 @@ def create_stage_directories(output_dir: Path) -> None:
     ----------
     output_dir : Path
         The output directory path where stage directories will be created
-    """    
+    """
     stages: List[str] = ["processed_subjects", "transformed"]
 
     print(f"📁 Creating stage directories...")
@@ -57,7 +57,7 @@ def create_output_directory(config: Dict[str, Any]) -> str:
     ------
     PermissionError: If directory creation fails due to permissions
     Exception: If directory creation fails for other reasons
-    """    
+    """
     # Get project info from config
     project_config: Dict[str, Any] = config.get("project", {})
     project_name: str = project_config.get("name", "eeg_pipeline")
@@ -103,7 +103,7 @@ def validate_loso_config(config: Dict[str, Any]) -> None:
     ------
     ValueError
         If LOSO configuration would leave no training subjects
-    """    
+    """
     # Check if LOSO is enabled
     data_leakage_config = config.get("data_leakage_prevention", {})
     strategy = data_leakage_config.get("strategy", "")
@@ -150,7 +150,7 @@ def copy_config_to_output(config_path: str, output_path: str) -> None:
         Path to the source configuration file
     output_path : str
         Path to the output directory where config will be copied
-    """    
+    """
     config_file: Path = Path(config_path)
     output_dir: Path = Path(output_path)
 
@@ -196,7 +196,7 @@ def main() -> None:
     """
     # 1. PIPELINE INITIALIZATION & TIMING
     abs_start_time: float = time.time()
-    
+
     # 2. COMMAND LINE ARGUMENT PARSING
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
         description="EEG Full Pipeline"
@@ -210,10 +210,10 @@ def main() -> None:
     try:
         config_handler = UnifiedConfigHandler(args.config)
         config = config_handler.get_raw_config()  # For backward compatibility
-        
+
         # Validate all configuration sections upfront
         config_handler.validate_all_sections()
-        
+
     except FileNotFoundError:
         print(
             f"Error: Config file not found at {args.config} ... The config file is required to run the pipeline and should be the name of the config file in the config folder"
@@ -242,7 +242,7 @@ def main() -> None:
 
     # 6. OUTPUT DIRECTORY SETUP
     print("\n🔄 Setting up output directory structure...")
-    
+
     # Create output directory structure
     try:
         output_path: str = create_output_directory(config)
@@ -281,7 +281,7 @@ def main() -> None:
 
     # 8. SPARK PROCESSING EXECUTION
     print("\n🚀 Initializing Spark and processing subjects...")
-    
+
     # Process subjects with spark (this will handle processed_subjects stage internally)
     spark: SparkSession = get_spark_session(config)
     spark_start_time: float = time.time()
