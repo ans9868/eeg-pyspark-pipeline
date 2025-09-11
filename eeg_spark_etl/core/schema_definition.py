@@ -12,7 +12,14 @@ def get_subject_schema() -> StructType:
 from typing import Optional, Dict, Any, List
 import mne
 
-def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = None, config: Optional[Dict[str, Any]] = None) -> StructType:
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
+
+def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = None, config: Optional['UnifiedConfigHandler'] = None) -> StructType:
     if schema_type == "analysis":
         return StructType([
             StructField("SubjectID", StringType(), False),
@@ -33,13 +40,13 @@ def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = No
         raise ValueError(f"Unknown schema type: {schema_type}. Valid types are 'analysis' and 'ml'")
 
 # KEEP - Deprecated but may bring back in the future. Features table schema  where each row is a feature for a subject and epoch 
-def generate_ml_schema(channel_names: List[str], config: Dict[str, Any]) -> StructType:
+def generate_ml_schema(channel_names: List[str], config: 'UnifiedConfigHandler') -> StructType:
     """
     Generate ML schema using DenseVector format for features.
     
     Args:
         channel_names: List of channel names from the EEG data
-        config: Configuration dictionary containing frequency bands and features
+        config: UnifiedConfigHandler containing frequency bands and features
         
     Returns:
         StructType: ML-optimized schema with DenseVector for features

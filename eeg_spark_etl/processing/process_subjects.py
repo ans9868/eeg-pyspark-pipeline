@@ -2,6 +2,8 @@ from typing import Any, Dict, List, Tuple, Union
 from pathlib import Path
 import os
 import shutil
+import tempfile
+import yaml
 
 from pyspark.sql import SparkSession, DataFrame
 from pyspark.sql.types import StructType
@@ -25,13 +27,13 @@ except ImportError:
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
 
 
-def encode_groups_to_labels(df: DataFrame, config: Dict[str, Any], show_intermediate_counts: bool = False) -> DataFrame:
+def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_intermediate_counts: bool = False) -> DataFrame:
     """
     Encode group column to numeric labels for ML training using Spark's StringIndexer.
     
     Args:
         df: DataFrame with potential 'Group' and 'label' columns
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         
     Returns:
         DataFrame with 'label' column (either existing or newly created)
@@ -313,7 +315,7 @@ def save_transformed_data(
             transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
 
-def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHandler', Dict[str, Any]] = None) -> Dict[str, str]:
+def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler' = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
     Handles processed_subjects stage and transformation stage.
@@ -321,28 +323,18 @@ def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHa
 
     Args:
         spark: SparkSession instance
-        config_handler: UnifiedConfigHandler instance or legacy config dict for backward compatibility
+        config_handler: UnifiedConfigHandler instance
     """
-    # Handle both UnifiedConfigHandler and legacy dict for backward compatibility
+    # Use UnifiedConfigHandler
     if config_handler is None:
         print("❌ No config provided to process_subjects")
         raise ValueError("Config is required - cannot proceed")
 
-    # Check if we received a UnifiedConfigHandler or legacy dict
-    if hasattr(config_handler, 'project_name'):
-        # It's a UnifiedConfigHandler
-        print("✅ process_subjects: Using UnifiedConfigHandler")
-        print(f"   📋 Config project: {config_handler.project_name}")
-        use_config_handler = True
-        # Get raw config for legacy functions that still need it
-        config = config_handler.get_raw_config()
-    else:
-        # It's a legacy dict
-        print("⚠️  process_subjects: Using legacy config dict (consider upgrading to UnifiedConfigHandler)")
-        print(f"   📋 Config project: {config_handler.get('project', {}).get('name', 'unknown')}")
-        use_config_handler = False
-        config = config_handler
-        config_handler = None
+    print("✅ process_subjects: Using UnifiedConfigHandler")
+    print(f"   📋 Config project: {config_handler.project_name}")
+    use_config_handler = True
+    # Get raw config for legacy functions that still need it
+    config = config_handler.get_raw_config()
 
     # No need to validate configuration - it was validated in main.py
     print("🔧 Configuration already validated in main.py")
@@ -522,9 +514,9 @@ def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHa
         
         # Create UDTF with the appropriate schema and expected electrodes
         if output_format == "ml":
-            ProcessSubjectUDTF = make_process_subject_udtf(config, schema, channel_names)
+            ProcessSubjectUDTF = make_process_subject_udtf(config_handler, schema, channel_names)
         else:
-            ProcessSubjectUDTF = make_process_subject_udtf(config, schema)
+            ProcessSubjectUDTF = make_process_subject_udtf(config_handler, schema)
         
         # Update the initial schema for the DataFrame
         initial_schema = schema
@@ -618,7 +610,7 @@ def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHa
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
-        save_stage_hash(output_dir, "processed_subjects", config, processed_subjects_keys)
+        save_stage_hash(output_dir, "processed_subjects", config_handler, processed_subjects_keys)
         
         print("   ✅ Successfully saved processed subjects!")
         
@@ -703,11 +695,25 @@ def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHa
                 fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split with transforms applied to training set only (faster, single split)"
                 fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
                 
+                # Create a new UnifiedConfigHandler with the modified config
+                from config_handler import UnifiedConfigHandler
+                
+                # Create a temporary config file with the modified config
+                with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as temp_file:
+                    yaml.dump(fold_config, temp_file, default_flow_style=False)
+                    temp_config_path = temp_file.name
+                
+                # Create UnifiedConfigHandler from the temporary file
+                fold_config_handler = UnifiedConfigHandler(temp_config_path)
+                
+                # Clean up the temporary file
+                os.unlink(temp_config_path)
+                
                 # Apply transformations for this fold
                 try:
                     transformed_train_df, transformed_test_df = transform_features(
                         processed_subjects_df, 
-                        fold_config, 
+                        fold_config_handler, 
                         fold_idx=fold_idx, 
                         loso_folds=loso_folds
                     )
@@ -756,7 +762,7 @@ def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHa
             # Save config hash for this stage
             print("   🔐 Saving configuration hash for reproducibility...")
             transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-            save_stage_hash(output_dir, "transformed", config, transformed_keys)
+            save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
             
             # Set final_df to None since we don't have a combined DataFrame
             final_df = None

@@ -30,22 +30,18 @@ class BaseTransformer:
     the required methods.
     """
     
-    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]):
+    def __init__(self, config: 'UnifiedConfigHandler'):
         """
         Initialize the transformer with configuration.
 
         Args:
-            config: UnifiedConfigHandler instance or legacy configuration dictionary
+            config: UnifiedConfigHandler instance
         """
         self.config = config
 
-        # Handle both UnifiedConfigHandler and legacy dict
-        if hasattr(config, 'get_raw_config'):
-            self.use_config_handler = True
-            self.raw_config = config.get_raw_config()
-        else:
-            self.use_config_handler = False
-            self.raw_config = config
+        # Use UnifiedConfigHandler
+        self.use_config_handler = True
+        self.raw_config = config.get_raw_config()
         self.is_fitted = False
         self.split_manager = None  # Will be set by pipeline
         

@@ -22,7 +22,7 @@ from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash
 
 
 # Factory function that returns a UDTF class with config
-def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, Any]], schema: StructType, expected_electrodes: Optional[List[str]] = None):
+def make_process_subject_udtf(config: 'UnifiedConfigHandler', schema: StructType, expected_electrodes: Optional[List[str]] = None):
     """
     Factory function that creates a ProcessSubjectUDTF class with the given config and schema.
     This allows us to pass config via closure pattern and schema as parameter.
@@ -46,7 +46,7 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
             thread_id = threading.get_ident()
             process_id = os.getpid()
             print(f"✅ ProcessSubjectUDTF: Using config from closure [PID: {process_id}, Thread: {thread_id}]")
-            print(f"   📋 Config project: {self.config.get('project', {}).get('name', 'unknown')}")
+            print(f"   📋 Config project: {self.config.project_name}")
             if expected_electrodes:
                 print(f"   🧠 Expected electrodes: {len(expected_electrodes)} channels")
         
@@ -67,10 +67,10 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
             # Process the subject and yield features (config already validated in main.py)
             yield from self._process_single_subject(subject_id, group, file_path, config)
         
-        def _process_single_subject(self, subject_id: str, group: str, file_path: str, config: dict) -> Iterator[Row]:
+        def _process_single_subject(self, subject_id: str, group: str, file_path: str, config: 'UnifiedConfigHandler') -> Iterator[Row]:
             """Helper method to process a single subject"""
-            show_intermediate_results = config.get('feature_extraction', {}).get('show_intermediate_results', 'No') == 'Yes'
-            show_intermediate_counts = config.get('feature_extraction', {}).get('show_intermediate_counts', 'No') == 'Yes'
+            show_intermediate_results = config.show_intermediate_results
+            show_intermediate_counts = config.show_intermediate_counts
             
             print(f"🔄 Processing subject: {subject_id}")
             
@@ -83,7 +83,7 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
                 
                 
                 # Validate electrode consistency for ML format
-                output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
+                output_format = config.output_format
                 if output_format == "ml" and self.expected_electrodes is not None:
                     current_electrodes = raw.info['ch_names']
                     if current_electrodes != self.expected_electrodes:
@@ -94,7 +94,7 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
                 sfreq = raw.info['sfreq']
                 
                 # Remove boundary events by marking them as BAD_boundary
-                reject_by_annotation = config.get('preprocessing', {}).get('reject_by_annotation', 'Yes') == 'Yes'
+                reject_by_annotation = config.reject_by_annotation
                 if reject_by_annotation:
                     for i, desc in enumerate(raw.annotations.description):
                         if 'boundary' in desc:
@@ -103,8 +103,8 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
 
                 # Create epochs with sliding window
                 try:
-                    window_size = config.get('preprocessing', {}).get('window_size')
-                    sliding_window = config.get('preprocessing', {}).get('sliding_window')
+                    window_size = config.window_size
+                    sliding_window = config.sliding_window
                 except Exception as e:
                     raise ValueError(f"❌ Error getting window size or sliding window for subject {subject_id}: {e}")
                 
@@ -116,10 +116,12 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
                 reject_dict = None
                 flat_dict = None
                 
-                use_epoch_rejection = config.get('preprocessing', {}).get('use_epoch_rejection', 'No') == 'Yes'
+                # Check if epoch rejection is enabled
+                preprocessing_config = config.get_preprocessing_config()
+                use_epoch_rejection = preprocessing_config.get('use_epoch_rejection', 'No') == 'Yes'
                 if use_epoch_rejection:
                     print(f"   🔍 Configuring epoch rejection for {subject_id}...")
-                    epoch_rejection_config = config.get('preprocessing', {}).get('epoch_rejection', {})
+                    epoch_rejection_config = preprocessing_config.get('epoch_rejection', {})
                     try:
                         reject_threshold = epoch_rejection_config.get('reject', 800.0)  # Default 800 μV
                     except Exception as e:
@@ -128,7 +130,6 @@ def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, An
                         flat_threshold = epoch_rejection_config.get('flat', 0.1)  # Default 0.1 μV
                     except Exception as e:
                         raise ValueError(f"❌ Error getting flat threshold for subject {subject_id}: {e}")
-                    flat_threshold = epoch_rejection_config.get('flat', 0.1)  # Default 0.1 μV
                     
                     # Convert to MNE format (microvolts to volts)
                     reject_dict = {'eeg': reject_threshold * 1e-6}  # Convert μV to V

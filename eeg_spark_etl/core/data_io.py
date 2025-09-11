@@ -13,26 +13,17 @@ except ImportError:
     UnifiedConfigHandler = None
 
 
-def check_mounted_data(config: Union['UnifiedConfigHandler', Dict[str, Any]], verbose: bool = True) -> bool:
+def check_mounted_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> bool:
     """Check that all data paths specified in the config are accessible."""
     if verbose:
         print("🔍 Checking mounted data accessibility...")
     
-    # Handle both UnifiedConfigHandler and legacy dict
-    if hasattr(config, 'groups'):
-        # It's a UnifiedConfigHandler
-        groups = config.groups
-        if not groups:
-            if verbose:
-                print("✗ No groups found in config")
-            return False
-    else:
-        # It's a legacy dict
-        if "data_input" not in config or "groups" not in config["data_input"]:
-            if verbose:
-                print("✗ No data_input.groups found in config")
-            return False
-        groups: Dict[str, Any] = config["data_input"]["groups"]
+    # Use UnifiedConfigHandler
+    groups = config.groups
+    if not groups:
+        if verbose:
+            print("✗ No groups found in config")
+        return False
     all_paths: List[str] = []
     
     # Collect all file paths from all groups
@@ -95,11 +86,11 @@ def check_mounted_data(config: Union['UnifiedConfigHandler', Dict[str, Any]], ve
     return len(inaccessible_paths) == 0
 
 
-def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
+def check_raw_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> bool:
     print("DEPRECATED: check_raw_data is deprecated and will be removed in a future version")
-    reuse_expanded: str = config["data_input"]["reuse_expanded"]
-    save_expanded: str = config["data_input"]["save_expanded"]
-    output_dir: str = config["project"]["output_dir"]
+    reuse_expanded: str = config.get_data_input_config().get("reuse_expanded", "No")
+    save_expanded: str = config.get_data_input_config().get("save_expanded", "No")
+    output_dir: str = config.base_output_dir
     
     if verbose:
         print("🔍 Checking raw data availability...")
@@ -111,8 +102,8 @@ def check_raw_data(config: Dict[str, Any], verbose: bool = True) -> bool:
     return False
 
 
-def check_feature_extracted_data(config: Dict[str, Any], verbose: bool = True) -> bool:
-    output_dir: str = config["project"]["output_dir"]
+def check_feature_extracted_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> bool:
+    output_dir: str = config.base_output_dir
     
     if verbose:
         print("🔍 Checking feature extracted data availability...")
@@ -123,12 +114,12 @@ def check_feature_extracted_data(config: Dict[str, Any], verbose: bool = True) -
     return False
 
 
-def load_raw_data(config: Dict[str, Any], spark: SparkSession, verbose: bool = True) -> DataFrame:
+def load_raw_data(config: 'UnifiedConfigHandler', spark: SparkSession, verbose: bool = True) -> DataFrame:
     if verbose:
         print("📥 Loading raw data...")
-        print(f"   Data Input Groups: {len(config['data_input']['groups'])} groups")
+        print(f"   Data Input Groups: {len(config.groups)} groups")
         
-        for group_name, files in config['data_input']['groups'].items():
+        for group_name, files in config.groups.items():
             if isinstance(files, list):
                 print(f"     - {group_name}: {len(files)} files")
                 for i, file_path in enumerate(files, 1):
@@ -143,8 +134,8 @@ def load_raw_data(config: Dict[str, Any], spark: SparkSession, verbose: bool = T
     return spark.createDataFrame([], "string")
 
 
-def save_features(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -> None:
-    output_dir: str = config["project"]["output_dir"]
+def save_features(df: DataFrame, config: 'UnifiedConfigHandler', verbose: bool = True) -> None:
+    output_dir: str = config.base_output_dir
     
     if verbose:
         print("💾 Saving features...")
@@ -157,14 +148,15 @@ def save_features(df: DataFrame, config: Dict[str, Any], verbose: bool = True) -
     # Placeholder implementation - would save actual data
 
 
-def hash_stage_config(config: Dict[str, Any], keys: List[str]) -> str:
+def hash_stage_config(config: 'UnifiedConfigHandler', keys: List[str]) -> str:
     """Create a consistent hash of selected config keys."""
-    relevant: Dict[str, Any] = {key: config.get(key) for key in keys}
+    raw_config = config.get_raw_config()
+    relevant: Dict[str, Any] = {key: raw_config.get(key) for key in keys}
     serialized: str = json.dumps(relevant, sort_keys=True)
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
-def config_matches(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> bool:
+def config_matches(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str]) -> bool:
     """Check if saved hash for a stage matches current config."""
     hash_file: Path = output_dir / stage / ".config_hash.txt"
     if not hash_file.exists():
@@ -174,7 +166,7 @@ def config_matches(output_dir: Path, stage: str, config: Dict[str, Any], keys: L
     return saved_hash == current_hash
 
 
-def save_stage_hash(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> None:
+def save_stage_hash(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str]) -> None:
     """Save hash of relevant config keys for a stage."""
     hash_val: str = hash_stage_config(config, keys)
     stage_dir: Path = output_dir / stage
@@ -190,14 +182,14 @@ def save_stage_hash(output_dir: Path, stage: str, config: Dict[str, Any], keys: 
     print(f"💾 Saved config hash for {stage}: {hash_val[:8]}...")
 
 
-def check_stage_complete(output_dir: Path, stage: str, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+def check_stage_complete(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
     Robust check for stage completion including _SUCCESS flag, config hash, and data files.
     
     Args:
         output_dir: Base output directory
         stage: Stage name (e.g., "processed_subjects", "transformed")
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         keys: Config keys to check for hash matching
         
     Returns:
@@ -224,6 +216,7 @@ def check_stage_complete(output_dir: Path, stage: str, config: Dict[str, Any], k
     # Validate config hash
     try:
         saved_hash: str = hash_file.read_text().strip()
+        # Use UnifiedConfigHandler for hash calculation
         current_hash: str = hash_stage_config(config, keys)
         if saved_hash != current_hash:
             return False, f"Config hash mismatch in {stage} - saved: {saved_hash[:8]}..., current: {current_hash[:8]}..."
@@ -239,7 +232,7 @@ def check_stage_complete(output_dir: Path, stage: str, config: Dict[str, Any], k
     return True, f"Stage {stage} is complete and can be reused ({len(parquet_files)} parquet files)"
 
 
-def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: Dict[str, Any] = None) -> DataFrame:
+def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: 'UnifiedConfigHandler' = None) -> DataFrame:
     """
     Load data from a completed stage directory.
     Handles LOSO-specific directory structures for transformed stage.
@@ -248,7 +241,7 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: D
         spark: SparkSession
         output_dir: Base output directory
         stage: Stage name
-        config: Configuration dictionary (required for transformed stage)
+        config: UnifiedConfigHandler (required for transformed stage)
         
     Returns:
         DataFrame loaded from the stage directory
@@ -272,28 +265,21 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: D
     return spark.read.parquet(str(parquet_file))
 
 
-def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> DataFrame:
+def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
     Load data from transformed stage, handling LOSO-specific directory structures.
     
     Args:
         spark: SparkSession
         transformed_dir: Transformed directory path
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         
     Returns:
         DataFrame loaded from the transformed stage
     """
-    # Handle both UnifiedConfigHandler and legacy dict
-    if hasattr(config, 'data_leakage_strategy'):
-        # It's a UnifiedConfigHandler
-        strategy = config.data_leakage_strategy
-        use_loso = config.uses_loso
-    else:
-        # It's a legacy dict
-        data_leakage_config = config.get('data_leakage_prevention', {})
-        strategy = data_leakage_config.get('strategy', 'Transform all data together')
-        use_loso = data_leakage_config.get('use_loso', False)
+    # Use UnifiedConfigHandler
+    strategy = config.data_leakage_strategy
+    use_loso = config.uses_loso
     
     if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
         # LOSO strategy - load from individual fold directories
@@ -303,26 +289,20 @@ def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, con
         return _load_standard_transformed_data(spark, transformed_dir, config)
 
 
-def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> DataFrame:
+def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
     Load data from LOSO transformed stage by combining all fold directories.
     
     Args:
         spark: SparkSession
         transformed_dir: Transformed directory path
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         
     Returns:
         Combined DataFrame from all LOSO folds
     """
-    # Handle both UnifiedConfigHandler and legacy dict
-    if hasattr(config, 'loso_folds'):
-        # It's a UnifiedConfigHandler
-        loso_folds = config.loso_folds or []
-    else:
-        # It's a legacy dict
-        data_leakage_config = config.get('data_leakage_prevention', {})
-        loso_folds = data_leakage_config.get('loso_folds', [])
+    # Use UnifiedConfigHandler
+    loso_folds = config.loso_folds or []
     
     if not loso_folds:
         raise ValueError("No LOSO folds found in configuration")
@@ -391,26 +371,20 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         return combined_df
 
 
-def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> DataFrame:
+def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
     Load data from standard (non-LOSO) transformed stage.
     
     Args:
         spark: SparkSession
         transformed_dir: Transformed directory path
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         
     Returns:
         DataFrame loaded from the transformed stage
     """
-    # Handle both UnifiedConfigHandler and legacy dict
-    if hasattr(config, 'data_leakage_strategy'):
-        # It's a UnifiedConfigHandler
-        strategy = config.data_leakage_strategy
-    else:
-        # It's a legacy dict
-        data_leakage_config = config.get('data_leakage_prevention', {})
-        strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    # Use UnifiedConfigHandler
+    strategy = config.data_leakage_strategy
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
@@ -458,7 +432,7 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
         return train_df
 
 
-def check_stage_reuse_robust(output_dir: Path, stage: str, config: Union['UnifiedConfigHandler', Dict[str, Any]], keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
+def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
     """
     Robust check for stage reuse including _SUCCESS flag, config hash, and data files.
     Handles LOSO-specific directory structures for transformed stage.
@@ -466,7 +440,7 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: Union['Unifie
     Args:
         output_dir: Base output directory
         stage: Stage name
-        config: Configuration dictionary
+        config: UnifiedConfigHandler
         keys: Config keys to check for hash matching
         reuse_flag: Reuse flag from config ("Yes"/"No")
         
@@ -492,13 +466,13 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: Union['Unifie
         return False, reason
 
 
-def _check_transformed_stage_reuse(output_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+def _check_transformed_stage_reuse(output_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
     Check if transformed stage can be reused, handling LOSO-specific directory structures.
     
     Args:
         output_dir: Base output directory
-        config: Configuration dictionary
+        config: UnifiedConfigHandler or UnifiedConfigHandler
         keys: Config keys to check for hash matching
         
     Returns:
@@ -510,10 +484,9 @@ def _check_transformed_stage_reuse(output_dir: Path, config: Dict[str, Any], key
     if not transformed_dir.exists():
         return False, "Transformed directory does not exist"
     
-    # Check data leakage prevention strategy
-    data_leakage_config = config.get('data_leakage_prevention', {})
-    strategy = data_leakage_config.get('strategy', 'Transform all data together')
-    use_loso = data_leakage_config.get('use_loso', False)
+    # Use UnifiedConfigHandler
+    strategy = config.data_leakage_strategy
+    use_loso = config.uses_loso
     
     if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
         # LOSO strategy - check for individual fold directories
@@ -523,22 +496,21 @@ def _check_transformed_stage_reuse(output_dir: Path, config: Dict[str, Any], key
         return _check_standard_transformed_reuse(transformed_dir, config, keys)
 
 
-def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+def _check_loso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
     Check if LOSO transformed stage can be reused.
     
     Args:
         transformed_dir: Transformed directory path
-        config: Configuration dictionary
+        config: UnifiedConfigHandler or UnifiedConfigHandler
         keys: Config keys to check for hash matching
         
     Returns:
         Tuple of (can_reuse, reason)
     """
-    # Get LOSO configuration
-    data_leakage_config = config.get('data_leakage_prevention', {})
-    loso_folds = data_leakage_config.get('loso_folds', [])
-    individual_loso = data_leakage_config.get('individual_loso', False)
+    # Use UnifiedConfigHandler
+    loso_folds = config.loso_folds or []
+    individual_loso = config.individual_loso
     
     if not loso_folds:
         return False, "No LOSO folds found in configuration"
@@ -616,13 +588,13 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: Dict[str, Any],
     return True, f"LOSO transformed stage is complete ({len(loso_folds)} {fold_type} folds, {total_parquet_files} parquet files)"
 
 
-def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, Any], keys: List[str]) -> Tuple[bool, str]:
+def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
     Check if standard (non-LOSO) transformed stage can be reused.
     
     Args:
         transformed_dir: Transformed directory path
-        config: Configuration dictionary
+        config: UnifiedConfigHandler or UnifiedConfigHandler
         keys: Config keys to check for hash matching
         
     Returns:
@@ -636,15 +608,15 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: Dict[str, A
     # Validate config hash
     try:
         saved_hash: str = hash_file.read_text().strip()
+        # Use UnifiedConfigHandler for hash calculation
         current_hash: str = hash_stage_config(config, keys)
         if saved_hash != current_hash:
             return False, f"Config hash mismatch - saved: {saved_hash[:8]}..., current: {current_hash[:8]}..."
     except Exception as e:
         return False, f"Error reading config hash: {e}"
     
-    # Determine expected directory based on strategy
-    data_leakage_config = config.get('data_leakage_prevention', {})
-    strategy = data_leakage_config.get('strategy', 'Transform all data together')
+    # Use UnifiedConfigHandler
+    strategy = config.data_leakage_strategy
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
@@ -707,7 +679,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         spark: SparkSession
 #         output_dir: Base output directory
 #         stage: Stage name
-#         config: Configuration dictionary (required for transformed stage)
+#         config: UnifiedConfigHandler (required for transformed stage)
         
 #     Returns:
 #         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
@@ -730,7 +702,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     Args:
 #         spark: SparkSession
 #         transformed_dir: Transformed directory path
-#         config: Configuration dictionary
+#         config: UnifiedConfigHandler
         
 #     Returns:
 #         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
@@ -755,7 +727,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     Args:
 #         spark: SparkSession
 #         transformed_dir: Transformed directory path
-#         config: Configuration dictionary
+#         config: UnifiedConfigHandler
         
 #     Returns:
 #         Tuple of (combined_train_df, combined_test_df)
@@ -847,7 +819,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     Args:
 #         spark: SparkSession
 #         transformed_dir: Transformed directory path
-#         config: Configuration dictionary
+#         config: UnifiedConfigHandler
         
 #     Returns:
 #         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy

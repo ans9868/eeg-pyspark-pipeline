@@ -14,29 +14,22 @@ except ImportError:
 This is the entry point for the Spark session. It builds and returns the spark session.
 """
 
-def get_spark_session(config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> SparkSession:
+def get_spark_session(config: 'UnifiedConfigHandler') -> SparkSession:
     """
     Builds and returns a Spark session with verbose logging and strict configuration checks.
 
     Args:
-        config: UnifiedConfigHandler instance or legacy config dictionary
+        config: UnifiedConfigHandler instance
 
     Returns:
         SparkSession: The Spark session.
     """
     print("🚀 Building PySpark session...")
 
-    # Handle both UnifiedConfigHandler and legacy dict for backward compatibility
-    if hasattr(config, 'get_pyspark_config'):
-        # It's a UnifiedConfigHandler
-        print("✅ session_builder: Using UnifiedConfigHandler")
-        pyspark_config = config.get_pyspark_config()
-        project_name = config.project_name
-    else:
-        # It's a legacy dict
-        print("⚠️  session_builder: Using legacy config dict (consider upgrading to UnifiedConfigHandler)")
-        pyspark_config = config.get('pyspark', {})
-        project_name = config.get('project', {}).get('name', 'EEG_Pipeline')
+    # Use UnifiedConfigHandler
+    print("✅ session_builder: Using UnifiedConfigHandler")
+    pyspark_config = config.get_pyspark_config()
+    project_name = config.project_name
 
     required_keys = ['master', 'driver_memory', 'executor_memory', 'executor_cores', 'shuffle_partitions']
 

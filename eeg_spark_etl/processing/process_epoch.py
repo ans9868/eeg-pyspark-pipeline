@@ -5,9 +5,16 @@ from pyspark.ml.linalg import Vectors, DenseVector
 from eeg_spark_etl.utils.feature_extraction_helper import FEATURE_FUNCTIONS
 import numpy as np
 
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
+
 # TODO : less forloops and more numpy vectorization for parallilization and possibly joblib for parallel processing the forloops for features extraction 
 
-def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[Dict[str, Any]] = None, group: Optional[str] = None) -> Iterator[Row]:
+def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional['UnifiedConfigHandler'] = None, group: Optional[str] = None) -> Iterator[Row]:
     """
     Processes a single epoch and yields feature data matching the schema.
     This is done inside a spark worker. This function is called by process_subject which is a UDTF called by process_subjects.
@@ -26,7 +33,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
         epoch_id: ID of the epoch being processed
         subject_id: ID of the subject
         epoch: MNE Epochs object containing the epoch data
-        config: Configuration dictionary (passed from UDTF)
+        config: UnifiedConfigHandler (passed from UDTF)
         group: Group label for the subject (optional)
         
     Yields:
@@ -37,8 +44,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
         raise ValueError("No config provided to process_epoch - cannot proceed")
     
     # Get frequency bands from config
-    preprocessing_config = config.get('preprocessing', {})
-    freq_bands = preprocessing_config.get('bands', {})
+    freq_bands = config.get_preprocessing_config().get('bands', {})
     
     if not freq_bands:
         raise ValueError("❌ No frequency bands found in config. Please add 'bands' section to 'preprocessing' config.")
@@ -58,14 +64,13 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     channel_names = epoch.info['ch_names']
     
     # Get feature extraction method from config
-    feature_config = config.get('feature_extraction', {})
-    method = feature_config.get('method', 'welch')
+    method = config.method
     
     # Get selected features from config
-    selected_features = feature_config.get('features', {})
+    selected_features = config.features
     
     # Get output format from config
-    output_format = feature_config.get('output_format', 'analysis')
+    output_format = config.output_format
     
     # Validate method
     if method.lower() not in ['welch', 'multitaper']:
@@ -81,7 +86,7 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional[D
     freqs = epoch_psd.freqs
     
     # Normalize PSD if configured
-    if preprocessing_config.get('normalize_psd', False):
+    if config.normalize_psd:
         epoch_psd_data = epoch_psd_data / np.sum(epoch_psd_data, axis=-1, keepdims=True)
     
     # Process based on output format

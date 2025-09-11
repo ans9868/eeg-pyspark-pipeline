@@ -34,33 +34,26 @@ class TrainTestSplitManager:
     train vs test sets, preventing data leakage during transformations.
     """
     
-    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> None:
+    def __init__(self, config: 'UnifiedConfigHandler') -> None:
         """
         Initialize the split manager.
 
         Args:
-            config: UnifiedConfigHandler instance or legacy configuration dictionary
+            config: UnifiedConfigHandler instance
         """
         self.config = config
         self.train_subjects: Set[str] = set()
         self.test_subjects: Set[str] = set()
         self.all_subjects: Set[str] = set()
 
-        # Handle both UnifiedConfigHandler and legacy dict
-        if hasattr(config, 'data_leakage_strategy'):
-            self.use_config_handler = True
-        else:
-            self.use_config_handler = False
+        # Use UnifiedConfigHandler
+        self.use_config_handler = True
 
         self._parse_split_config()
     
     def _parse_split_config(self):
         """Parse the configuration to determine train/test splits."""
-        if self.use_config_handler:
-            strategy = self.config.data_leakage_strategy
-        else:
-            data_leakage_config = self.config.get('data_leakage_prevention', {})
-            strategy = data_leakage_config.get('strategy', 'Transform all data together')
+        strategy = self.config.data_leakage_strategy
 
         print(f"🔍 SplitManager: Strategy = '{strategy}'")
         
@@ -314,12 +307,12 @@ class FeaturePipeline(BaseTransformer):
     and applies them in sequence with proper train/test splitting.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: 'UnifiedConfigHandler') -> None:
         """
         Initialize the feature pipeline.
         
         Args:
-            config: Configuration dictionary
+            config: UnifiedConfigHandler
         """
         super().__init__(config)
         self.transformers: List[BaseTransformer] = []
@@ -328,8 +321,8 @@ class FeaturePipeline(BaseTransformer):
     
     def _build_pipeline(self):
         """Build transformer pipeline from configuration."""
-        transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', ['None'])
+        transformations = self.config.transform_features_flag
+        transformation_config = self.config.get_raw_config().get('feature_transformation', {})
         
         # Handle backward compatibility: convert string to list if needed
         if isinstance(transformations, str):

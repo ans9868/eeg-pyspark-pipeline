@@ -15,7 +15,7 @@ except ImportError:
     UnifiedConfigHandler = None
 
 
-def transform_features(df: DataFrame, config: Union['UnifiedConfigHandler', Dict[str, Any]], fold_idx: int = None, loso_folds: list = None) -> tuple[DataFrame, DataFrame]:
+def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: int = None, loso_folds: list = None) -> tuple[DataFrame, DataFrame]:
     """
     Apply feature transformations to the DataFrame based on the config.
 
@@ -24,7 +24,7 @@ def transform_features(df: DataFrame, config: Union['UnifiedConfigHandler', Dict
 
     Args:
         df: DataFrame containing extracted features
-        config: UnifiedConfigHandler instance or legacy configuration dictionary
+        config: UnifiedConfigHandler instance
         fold_idx: Index of the current LOSO fold (for LOSO processing)
         loso_folds: List of test subject paths for each fold (for LOSO processing)
 
@@ -36,16 +36,9 @@ def transform_features(df: DataFrame, config: Union['UnifiedConfigHandler', Dict
     """
     print("🔄 Applying feature transformations...")
 
-    # Handle both UnifiedConfigHandler and legacy dict for backward compatibility
-    if hasattr(config, 'transform_features_flag'):
-        # It's a UnifiedConfigHandler
-        print("✅ transform_features: Using UnifiedConfigHandler")
-        transformations = config.transform_features_flag
-    else:
-        # It's a legacy dict
-        print("⚠️  transform_features: Using legacy config dict (consider upgrading to UnifiedConfigHandler)")
-        transformation_config = config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+    # Use UnifiedConfigHandler
+    print("✅ transform_features: Using UnifiedConfigHandler")
+    transformations = config.transform_features_flag
 
     if transformations == 'None' or (isinstance(transformations, list) and transformations == ['None']):
         print("ℹ️  No transformations configured - returning original data")

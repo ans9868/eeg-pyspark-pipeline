@@ -218,7 +218,6 @@ def main() -> None:
     # 4. LOSO CONFIGURATION VALIDATION
     try:
         # Use config_handler for validation
-        config = config_handler.get_raw_config()
         validate_loso_config(config_handler)
     except ValueError as e:
         print(f"❌ Configuration validation failed: {e}")
@@ -256,7 +255,7 @@ def main() -> None:
     if config_handler.reuse_transformed:
         transformed_keys: List[str] = config_handler.transformed_keys
         can_reuse, reason = check_stage_reuse_robust(
-            output_dir, "transformed", config, transformed_keys, "Yes"
+            output_dir, "transformed", config_handler, transformed_keys, "Yes"
         )
         if can_reuse:
             print(f"✅ {reason}")
