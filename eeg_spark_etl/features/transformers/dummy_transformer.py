@@ -3,13 +3,20 @@ Dummy transformer that adds +1 to each feature value in DenseVector.
 This is a simple example transformer using MLlib Vector operations.
 """
 
-from typing import Any, Dict, List, Set, Optional
+from typing import Any, Dict, List, Set, Optional, Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import udf, col, when
 from pyspark.sql.types import DoubleType
 from pyspark.ml.linalg import Vectors, VectorUDT, DenseVector
 
 from .base_transformer import BaseTransformer
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 
 
 class DummyTransformer(BaseTransformer):
@@ -147,8 +154,11 @@ class DummyTransformer(BaseTransformer):
             True if configuration is valid
         """
         # Check that transformation is enabled
-        transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+        if self.use_config_handler:
+            transformations = self.config.transform_features_flag
+        else:
+            transformation_config = self.raw_config.get('feature_transformation', {})
+            transformations = transformation_config.get('transformations', 'None')
         
         if transformations == 'None':
             return False

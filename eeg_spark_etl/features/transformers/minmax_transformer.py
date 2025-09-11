@@ -2,13 +2,20 @@
 MinMax transformer using PySpark ML MinMaxScaler.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col
 from pyspark.ml.feature import MinMaxScaler
 from pyspark.ml.linalg import VectorUDT
 
 from .base_transformer import BaseTransformer
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 
 
 class MinMaxTransformer(BaseTransformer):
@@ -22,12 +29,12 @@ class MinMaxTransformer(BaseTransformer):
     Output: DataFrame with 'features' column containing scaled DenseVector for downstream processing.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> None:
         """
         Initialize the MinMax transformer.
-        
+
         Args:
-            config: Configuration dictionary
+            config: UnifiedConfigHandler instance or legacy configuration dictionary
         """
         super().__init__(config)
         self.scaler_model = None
@@ -41,8 +48,13 @@ class MinMaxTransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse MinMax configuration from config."""
-        transformation_config = self.config.get('feature_transformation', {})
-        
+        if self.use_config_handler:
+            # Use UnifiedConfigHandler property accessors
+            transformation_config = self.config.get_feature_transformation_config()
+        else:
+            # Legacy dict access
+            transformation_config = self.raw_config.get('feature_transformation', {})
+
         # Get range from config if specified
         if 'minmax_range' in transformation_config:
             self.feature_range = transformation_config['minmax_range']
@@ -58,7 +70,10 @@ class MinMaxTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        if self.use_config_handler:
+            output_format = self.config.output_format
+        else:
+            output_format = self.raw_config.get('feature_extraction', {}).get('output_format', 'analysis')
         
         if output_format == 'analysis':
             raise ValueError(
@@ -161,8 +176,11 @@ class MinMaxTransformer(BaseTransformer):
             True if configuration is valid
         """
         # Check that transformation is enabled
-        transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+        if self.use_config_handler:
+            transformations = self.config.transform_features_flag
+        else:
+            transformation_config = self.raw_config.get('feature_transformation', {})
+            transformations = transformation_config.get('transformations', 'None')
         
         if transformations == 'None':
             return False

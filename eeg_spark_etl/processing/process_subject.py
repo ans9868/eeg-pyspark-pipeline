@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Iterator, Optional
+from typing import Any, Dict, List, Iterator, Optional, Union
 from pathlib import Path
 import numpy as np
 from pyspark.sql import SparkSession, DataFrame
@@ -9,13 +9,20 @@ import os
 
 
 from eeg_spark_etl.processing.process_epoch import process_epoch
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data
 
 
 
 
 # Factory function that returns a UDTF class with config
-def make_process_subject_udtf(config: Dict[str, Any], schema: StructType, expected_electrodes: Optional[List[str]] = None):
+def make_process_subject_udtf(config: Union['UnifiedConfigHandler', Dict[str, Any]], schema: StructType, expected_electrodes: Optional[List[str]] = None):
     """
     Factory function that creates a ProcessSubjectUDTF class with the given config and schema.
     This allows us to pass config via closure pattern and schema as parameter.

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple, Union
 from pathlib import Path
 import os
 import shutil
@@ -14,6 +14,13 @@ from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 from eeg_spark_etl.utils import extract_subject_id
 from pyspark.ml.feature import StringIndexer
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
 
@@ -118,9 +125,9 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
 
 
 def save_transformed_data(
-    transformed_train_df: DataFrame, 
-    output_dir: Path, 
-    config: Dict[str, Any], 
+    transformed_train_df: DataFrame,
+    output_dir: Path,
+    config: Union['UnifiedConfigHandler', Dict[str, Any]],
     strategy_type: str,
     transformed_test_df: DataFrame = None,
     fold_info: Dict[str, Any] = None,
@@ -129,18 +136,24 @@ def save_transformed_data(
 ) -> None:
     """
     Reusable function to save transformed data for all strategies (transform all, 1 train/1 test, LOSO).
-    
+
     Args:
         transformed_train_df: DataFrame with training data to save
         transformed_test_df: DataFrame with test data to save (can be None for all_data_together)
         output_dir: Base output directory
-        config: Configuration dictionary
+        config: UnifiedConfigHandler instance or legacy configuration dictionary
         strategy_type: Type of strategy ('loso', 'train_test_split', 'all_data_together')
         fold_info: Dictionary with fold information (for LOSO)
         show_intermediate_results: Whether to show intermediate results
         show_intermediate_counts: Whether to show intermediate counts
     """
-    save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
+    # Handle both UnifiedConfigHandler and legacy dict
+    if hasattr(config, 'save_transformed'):
+        save_transformed_flag = config.save_transformed
+    else:
+        save_transformed_flag = config.get('data_input', {}).get('save_transformed', 'No') == 'Yes'
+
+    save_transformed: str = "Yes" if save_transformed_flag else "No"
     
     if save_transformed != "Yes":
         print("⚠️  SAVE NOT CONFIGURED - Skipping save of transformed features")
@@ -300,34 +313,56 @@ def save_transformed_data(
             transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
 
 
-def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict[str, str]:
+def process_subjects(spark: SparkSession, config_handler: Union['UnifiedConfigHandler', Dict[str, Any]] = None) -> Dict[str, str]:
     """
     Processes all subjects using PySpark DataFrames, applying transformations and returning status.
     Handles processed_subjects stage and transformation stage.
     Main.py already checked for existing transformed data, so this will always proceed to transformation.
+
+    Args:
+        spark: SparkSession instance
+        config_handler: UnifiedConfigHandler instance or legacy config dict for backward compatibility
     """
-    # Use passed config directly (validation already done in main.py)
-    
-    if config is not None:
-        print("✅ process_subjects: Using passed config dict")
-        print(f"   📋 Config project: {config.get('project', {}).get('name', 'unknown')}")
-    else:
+    # Handle both UnifiedConfigHandler and legacy dict for backward compatibility
+    if config_handler is None:
         print("❌ No config provided to process_subjects")
         raise ValueError("Config is required - cannot proceed")
-    
+
+    # Check if we received a UnifiedConfigHandler or legacy dict
+    if hasattr(config_handler, 'project_name'):
+        # It's a UnifiedConfigHandler
+        print("✅ process_subjects: Using UnifiedConfigHandler")
+        print(f"   📋 Config project: {config_handler.project_name}")
+        use_config_handler = True
+        # Get raw config for legacy functions that still need it
+        config = config_handler.get_raw_config()
+    else:
+        # It's a legacy dict
+        print("⚠️  process_subjects: Using legacy config dict (consider upgrading to UnifiedConfigHandler)")
+        print(f"   📋 Config project: {config_handler.get('project', {}).get('name', 'unknown')}")
+        use_config_handler = False
+        config = config_handler
+        config_handler = None
+
     # No need to validate configuration - it was validated in main.py
     print("🔧 Configuration already validated in main.py")
-    
-    # Get output directory and project info
-    project_config: Dict[str, Any] = config.get('project', {})
-    project_name: str = project_config.get('name', 'eeg_pipeline')
-    base_output_dir: str = project_config.get('output_dir', './data')
-    output_dir: Path = Path(base_output_dir) / project_name
-    
+
+    # Get output directory and project info using config handler when available
+    if use_config_handler:
+        output_dir: Path = config_handler.output_dir
+        groups: Dict[str, List[str]] = config_handler.groups
+    else:
+        # Legacy dict access
+        project_config: Dict[str, Any] = config.get('project', {})
+        project_name: str = project_config.get('name', 'eeg_pipeline')
+        base_output_dir: str = project_config.get('output_dir', './data')
+        output_dir: Path = Path(base_output_dir) / project_name
+        groups: Dict[str, List[str]] = config.get("data_input", {}).get("groups", {})
+
     print(f"🔄 Processing subjects using DataFrames...")
-    
+    print(f"   📁 Output directory: {output_dir}")
+
     # Extract subjects from the config and create DataFrame with proper schema
-    groups: Dict[str, List[str]] = config.get("data_input", {}).get("groups", {})
     
     # Create list of subject data with group information
     subject_data: List[Tuple[str, str, str]] = []
@@ -368,10 +403,15 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     print(f"   DataFrame partitions: {subjects_metadata_df.rdd.getNumPartitions()}")
     print(f"   Rows per partition: {[len(partition) for partition in subjects_metadata_df.rdd.glom().collect()]}")
     
-    # Get display settings from config
-    feature_config = config.get('feature_extraction', {})
-    show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
-    show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
+    # Get display settings from config using config handler when available
+    if use_config_handler:
+        show_intermediate_results = config_handler.show_intermediate_results
+        show_intermediate_counts = config_handler.show_intermediate_counts
+    else:
+        # Legacy dict access
+        feature_config = config.get('feature_extraction', {})
+        show_intermediate_results = feature_config.get('show_intermediate_results', 'No') == 'Yes'
+        show_intermediate_counts = feature_config.get('show_intermediate_counts', 'No') == 'Yes'
     
     if show_intermediate_counts:
         print(f"   Processing {subjects_metadata_df.rdd.setName('subjects_list').count()} subjects")
@@ -386,9 +426,16 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     # ========================================
     # STEP 1: PROCESS SUBJECTS (Feature Extraction)
     # ========================================
-    reuse_processed_subjects: str = config.get('data_input', {}).get('reuse_processed_subjects', 'No')
+    if use_config_handler:
+        reuse_processed_subjects_flag = config_handler.reuse_processed_subjects
+        processed_subjects_keys: List[str] = config_handler.processed_subjects_keys
+    else:
+        # Legacy dict access
+        reuse_processed_subjects_flag = config.get('data_input', {}).get('reuse_processed_subjects', 'No') == 'Yes'
+        processed_subjects_keys: List[str] = ["feature_extraction", "preprocessing"]
+
     processed_subjects_path: Path = output_dir / "processed_subjects"
-    processed_subjects_keys: List[str] = ["feature_extraction", "preprocessing"]
+    reuse_processed_subjects: str = "Yes" if reuse_processed_subjects_flag else "No"
     
     print(f"🔍 Checking for existing processed subjects data...")
     print(f"   Reuse flag: {reuse_processed_subjects}")
@@ -401,7 +448,11 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     can_reuse_data, reason_for_reuse_data = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
     
     # Get output format to determine schema
-    output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
+    if use_config_handler:
+        output_format = config_handler.output_format
+    else:
+        # Legacy dict access
+        output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
     
     # Initialize processed_subjects_df with appropriate schema
     if output_format == "ml":
@@ -542,7 +593,13 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     # ========================================
     # STEP 4: SAVE PROCESSED SUBJECTS (if configured and not reusing)
     # ========================================
-    save_processed_subjects: str = config.get('data_input', {}).get('save_processed_subjects', 'No')
+    if use_config_handler:
+        save_processed_subjects_flag = config_handler.save_processed_subjects
+    else:
+        # Legacy dict access
+        save_processed_subjects_flag = config.get('data_input', {}).get('save_processed_subjects', 'No') == 'Yes'
+
+    save_processed_subjects: str = "Yes" if save_processed_subjects_flag else "No"
     
     if save_processed_subjects == "Yes" and not is_reusing_data:
         print("💾 STEP 4: SAVE CONFIGURED - Saving processed subjects...")
@@ -579,7 +636,14 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
     # ========================================
     # STEP 5: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
-    transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
+    if use_config_handler:
+        transform_features_flag = config_handler.transform_features_flag
+        # Handle both string and list formats
+        if isinstance(transform_features_flag, list):
+            transform_features_flag = transform_features_flag[0] if transform_features_flag else 'None'
+    else:
+        # Legacy dict access
+        transform_features_flag: str = config.get('feature_transformation', {}).get('transformations', 'None')
     
     if transform_features_flag != 'None':
         print("🔄 STEP 5: APPLYING FEATURE TRANSFORMATIONS...")
@@ -587,12 +651,18 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
             print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
         
         # Check if LOSO is enabled
-        use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
-        
-        if use_loso:
-            print("🎯 LOSO (Leave-One-Subject-Out) processing enabled...")
+        if use_config_handler:
+            use_loso: bool = config_handler.uses_loso
+            loso_folds: List[List[str]] = config_handler.loso_folds or []
+            loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+        else:
+            # Legacy dict access
+            use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
             loso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('loso_folds', [])
             loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+
+        if use_loso:
+            print("🎯 LOSO (Leave-One-Subject-Out) processing enabled...")
             
             if not loso_folds:
                 print("❌ ERROR: LOSO folds not found in configuration")
@@ -602,7 +672,13 @@ def process_subjects(spark: SparkSession, config: Dict[str, Any] = None) -> Dict
             print(f"   📈 Each fold leaves out {loso_metadata.get('subjects_per_group', 'unknown')} subjects per group")
             
             # Create transformed directory for LOSO
-            save_transformed: str = config.get('data_input', {}).get('save_transformed', 'No')
+            if use_config_handler:
+                save_transformed_flag = config_handler.save_transformed
+            else:
+                # Legacy dict access
+                save_transformed_flag = config.get('data_input', {}).get('save_transformed', 'No') == 'Yes'
+
+            save_transformed: str = "Yes" if save_transformed_flag else "No"
             if save_transformed == "Yes":
                 save_transformed_path: Path = output_dir / "transformed"
                 save_transformed_path.mkdir(parents=True, exist_ok=True)

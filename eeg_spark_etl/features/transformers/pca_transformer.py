@@ -47,7 +47,10 @@ class PCATransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse PCA configuration from config."""
-        transformation_config = self.config.get('feature_transformation', {})
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            transformation_config = self.config.get_feature_transformation_config()
+        else:
+            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
         transformations = transformation_config.get('transformations', 'None')
         
         # Determine PCA mode and parameters

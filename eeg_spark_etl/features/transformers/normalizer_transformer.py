@@ -47,7 +47,10 @@ class NormalizerTransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse Normalizer configuration from config."""
-        transformation_config = self.config.get('feature_transformation', {})
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            transformation_config = self.config.get_feature_transformation_config()
+        else:
+            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
         
         # Get Normalizer parameters from config
         self.p_norm = transformation_config.get('normalizer_p', 2.0)
@@ -58,7 +61,10 @@ class NormalizerTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            output_format = self.config.output_format
+        else:
+            output_format = getattr(self, 'raw_config', self.config).get('feature_extraction', {}).get('output_format', 'analysis')
         
         if output_format == 'analysis':
             raise ValueError(
@@ -141,8 +147,11 @@ class NormalizerTransformer(BaseTransformer):
             True if configuration is valid
         """
         # Check that transformation is enabled
-        transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            transformations = self.config.transform_features_flag
+        else:
+            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
+            transformations = transformation_config.get('transformations', 'None')
         
         if transformations == 'None':
             return False

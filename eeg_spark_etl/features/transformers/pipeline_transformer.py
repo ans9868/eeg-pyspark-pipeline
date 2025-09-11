@@ -2,7 +2,7 @@
 Pipeline transformer that orchestrates multiple transformers.
 """
 
-from typing import Any, Dict, List, Set, Tuple, Optional
+from typing import Any, Dict, List, Set, Tuple, Optional, Union
 from pyspark.sql import DataFrame
 import random
 
@@ -18,6 +18,13 @@ from .log1p_transformer import Log1pTransformer
 from .svd_transformer import SVDTransformer
 from ...utils import extract_subject_id
 
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
+
 
 class TrainTestSplitManager:
     """
@@ -27,24 +34,34 @@ class TrainTestSplitManager:
     train vs test sets, preventing data leakage during transformations.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> None:
         """
         Initialize the split manager.
-        
+
         Args:
-            config: Configuration dictionary containing data leakage prevention settings
+            config: UnifiedConfigHandler instance or legacy configuration dictionary
         """
         self.config = config
         self.train_subjects: Set[str] = set()
         self.test_subjects: Set[str] = set()
         self.all_subjects: Set[str] = set()
+
+        # Handle both UnifiedConfigHandler and legacy dict
+        if hasattr(config, 'data_leakage_strategy'):
+            self.use_config_handler = True
+        else:
+            self.use_config_handler = False
+
         self._parse_split_config()
     
     def _parse_split_config(self):
         """Parse the configuration to determine train/test splits."""
-        data_leakage_config = self.config.get('data_leakage_prevention', {})
-        strategy = data_leakage_config.get('strategy', 'Transform all data together')
-        
+        if self.use_config_handler:
+            strategy = self.config.data_leakage_strategy
+        else:
+            data_leakage_config = self.config.get('data_leakage_prevention', {})
+            strategy = data_leakage_config.get('strategy', 'Transform all data together')
+
         print(f"🔍 SplitManager: Strategy = '{strategy}'")
         
         # If no split strategy, all subjects are train (no test set)
@@ -58,6 +75,11 @@ class TrainTestSplitManager:
         self._extract_all_subjects()
         
         if '1 test/1 train split' in strategy:
+            if self.use_config_handler:
+                # For config handler, we need to get the raw config for legacy function
+                data_leakage_config = self.config.get_data_leakage_prevention_config()
+            else:
+                data_leakage_config = self.config.get('data_leakage_prevention', {})
             self._parse_single_split_config(data_leakage_config)
         elif 'LOSO (Leave-One-Subject-Out)' in strategy:
             print("🎯 LOSO strategy detected - split handling will be managed by process_subjects.py")
@@ -72,13 +94,16 @@ class TrainTestSplitManager:
     
     def _extract_all_subjects(self):
         """Extract all subject IDs from the configuration."""
-        groups = self.config.get('data_input', {}).get('groups', {})
-        
+        if self.use_config_handler:
+            groups = self.config.groups
+        else:
+            groups = self.config.get('data_input', {}).get('groups', {})
+
         for group_name, file_paths in groups.items():
             for file_path in file_paths:
                 subject_id = self._extract_subject_id(file_path)
                 self.all_subjects.add(subject_id)
-        
+
         print(f"📊 Found {len(self.all_subjects)} total subjects in configuration")
     
     def _extract_subject_id(self, file_path: str) -> str:

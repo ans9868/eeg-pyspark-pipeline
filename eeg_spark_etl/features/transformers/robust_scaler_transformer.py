@@ -59,7 +59,10 @@ class RobustScalerTransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse RobustScaler configuration from config."""
-        transformation_config = self.config.get('feature_transformation', {})
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            transformation_config = self.config.get_feature_transformation_config()
+        else:
+            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
         
         # Get RobustScaler parameters from config
         self.lower_quantile = transformation_config.get('robust_scaler_lower', 0.25)
@@ -78,7 +81,10 @@ class RobustScalerTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            output_format = self.config.output_format
+        else:
+            output_format = getattr(self, 'raw_config', self.config).get('feature_extraction', {}).get('output_format', 'analysis')
         
         if output_format == 'analysis':
             raise ValueError(
@@ -181,8 +187,11 @@ class RobustScalerTransformer(BaseTransformer):
             True if configuration is valid
         """
         # Check that transformation is enabled
-        transformation_config = self.config.get('feature_transformation', {})
-        transformations = transformation_config.get('transformations', 'None')
+        if hasattr(self, 'use_config_handler') and self.use_config_handler:
+            transformations = self.config.transform_features_flag
+        else:
+            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
+            transformations = transformation_config.get('transformations', 'None')
         
         if transformations == 'None':
             return False

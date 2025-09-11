@@ -1,24 +1,45 @@
 import os
-from typing import Any, Dict
+from typing import Any, Dict, Union
 
 from pyspark.sql import SparkSession
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
+
 """
 This is the entry point for the Spark session. It builds and returns the spark session.
 """
 
-def get_spark_session(config: Dict[str, Any]) -> SparkSession:
+def get_spark_session(config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> SparkSession:
     """
     Builds and returns a Spark session with verbose logging and strict configuration checks.
-    args:
-        config: The config dictionary.
-    returns:
+
+    Args:
+        config: UnifiedConfigHandler instance or legacy config dictionary
+
+    Returns:
         SparkSession: The Spark session.
     """
     print("🚀 Building PySpark session...")
-    
-    pyspark_config = config.get('pyspark', {})
+
+    # Handle both UnifiedConfigHandler and legacy dict for backward compatibility
+    if hasattr(config, 'get_pyspark_config'):
+        # It's a UnifiedConfigHandler
+        print("✅ session_builder: Using UnifiedConfigHandler")
+        pyspark_config = config.get_pyspark_config()
+        project_name = config.project_name
+    else:
+        # It's a legacy dict
+        print("⚠️  session_builder: Using legacy config dict (consider upgrading to UnifiedConfigHandler)")
+        pyspark_config = config.get('pyspark', {})
+        project_name = config.get('project', {}).get('name', 'EEG_Pipeline')
+
     required_keys = ['master', 'driver_memory', 'executor_memory', 'executor_cores', 'shuffle_partitions']
-    
+
     for key in required_keys:
         if key not in pyspark_config:
             raise ValueError(f"❌ Missing required PySpark configuration: '{key}'")
@@ -50,7 +71,7 @@ def get_spark_session(config: Dict[str, Any]) -> SparkSession:
             java_user_name = fallback_user
 
     builder = (
-        SparkSession.builder.appName(config.get('project', {}).get('name', 'EEG_Pipeline'))
+        SparkSession.builder.appName(project_name)
         .master(f"local[{pyspark_config['master']}]")
         .config("spark.driver.memory", f"{pyspark_config['driver_memory']}g")
         .config("spark.executor.memory", f"{pyspark_config['executor_memory']}g")

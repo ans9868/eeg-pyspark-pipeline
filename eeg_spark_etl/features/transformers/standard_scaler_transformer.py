@@ -3,13 +3,20 @@ StandardScaler transformer using PySpark MLlib's StandardScaler.
 This transformer standardizes features by removing the mean and scaling to unit variance.
 """
 
-from typing import Any, Dict, Set, Optional
+from typing import Any, Dict, Set, Optional, Union
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import col, when
 from pyspark.ml.feature import StandardScaler
 from pyspark.ml.linalg import VectorUDT
 
 from .base_transformer import BaseTransformer
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 
 
 class StandardScalerTransformer(BaseTransformer):
@@ -25,19 +32,23 @@ class StandardScalerTransformer(BaseTransformer):
     Test subjects remain unchanged to demonstrate proper train/test split.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]) -> None:
         """
         Initialize the StandardScaler transformer.
-        
+
         Args:
-            config: Configuration dictionary
+            config: UnifiedConfigHandler instance or legacy configuration dictionary
         """
         super().__init__(config)
         self.train_subjects_used_in_fit: Set[str] = set()  # Track subjects used during fitting
         self.scaler_model = None  # Will hold the fitted StandardScaler model
-        
+
         # StandardScaler configuration
-        transformation_config = config.get('feature_transformation', {})
+        if self.use_config_handler:
+            transformation_config = self.config.get_feature_transformation_config()
+        else:
+            transformation_config = self.raw_config.get('feature_transformation', {})
+
         self.with_mean = transformation_config.get('standard_scaler_with_mean', True)
         self.with_std = transformation_config.get('standard_scaler_with_std', True)
         
@@ -46,7 +57,10 @@ class StandardScalerTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        if self.use_config_handler:
+            output_format = self.config.output_format
+        else:
+            output_format = self.raw_config.get('feature_extraction', {}).get('output_format', 'analysis')
         
         if output_format == 'analysis':
             raise ValueError(
@@ -182,7 +196,10 @@ class StandardScalerTransformer(BaseTransformer):
             return False
         
         # Check that we're in ML format
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        if self.use_config_handler:
+            output_format = self.config.output_format
+        else:
+            output_format = self.raw_config.get('feature_extraction', {}).get('output_format', 'analysis')
         if output_format != 'ml':
             return False
         

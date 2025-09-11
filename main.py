@@ -40,13 +40,13 @@ def create_stage_directories(output_dir: Path) -> None:
     print("")
 
 
-def create_output_directory(config: Dict[str, Any]) -> str:
+def create_output_directory(config_handler: UnifiedConfigHandler) -> str:
     """Create output directory structure based on config.
 
     Parameters
     ----------
-    config : Dict[str, Any]
-        Configuration dictionary containing project settings
+    config_handler : UnifiedConfigHandler
+        Configuration handler containing project settings
 
     Returns
     -------
@@ -58,17 +58,11 @@ def create_output_directory(config: Dict[str, Any]) -> str:
     PermissionError: If directory creation fails due to permissions
     Exception: If directory creation fails for other reasons
     """
-    # Get project info from config
-    project_config: Dict[str, Any] = config.get("project", {})
-    project_name: str = project_config.get("name", "eeg_pipeline")
-    base_output_dir: str = project_config.get("output_dir", "./data")
-
-    # Create the full output path: base_output_dir/project_name
-    output_path: Path = Path(base_output_dir) / project_name
+    # Get project info from config handler
+    output_path: Path = config_handler.output_dir
 
     print(f"📁 Creating output directory structure...")
-    print(f"   Base directory: {base_output_dir}")
-    print(f"   Project name: {project_name}")
+    print(f"   Project name: {config_handler.project_name}")
     print(f"   Full path: {output_path}")
 
     try:
@@ -86,13 +80,13 @@ def create_output_directory(config: Dict[str, Any]) -> str:
         raise
 
 
-def validate_loso_config(config: Dict[str, Any]) -> None:
+def validate_loso_config(config_handler: UnifiedConfigHandler) -> None:
     """Validate the LOSO configuration to ensure it doens't leave out all subjects.
 
     Parameters
     ----------
-    config : Dict[str, Any]
-        Configuration dictionary containing project settings
+    config_handler : UnifiedConfigHandler
+        Configuration handler containing project settings
 
     Returns
     -------
@@ -105,20 +99,16 @@ def validate_loso_config(config: Dict[str, Any]) -> None:
         If LOSO configuration would leave no training subjects
     """
     # Check if LOSO is enabled
-    data_leakage_config = config.get("data_leakage_prevention", {})
-    strategy = data_leakage_config.get("strategy", "")
-
-    if "LOSO" not in strategy:
+    if not config_handler.uses_loso:
         return  # Not LOSO, no validation needed
 
     # Check if LOSO folds are configured
-    loso_folds = data_leakage_config.get("loso_folds", [])
+    loso_folds = config_handler.loso_folds
     if not loso_folds:
         return  # No folds configured, validation will happen later
 
     # Get data input groups to calculate total subjects
-    data_input_config = config.get("data_input", {})
-    groups = data_input_config.get("groups", {})
+    groups = config_handler.groups
 
     if not groups:
         return  # No groups configured, validation will happen later
@@ -209,7 +199,6 @@ def main() -> None:
     # 3. CONFIGURATION LOADING & VALIDATION
     try:
         config_handler = UnifiedConfigHandler(args.config)
-        config = config_handler.get_raw_config()  # For backward compatibility
 
         # Validate all configuration sections upfront
         config_handler.validate_all_sections()
@@ -228,13 +217,15 @@ def main() -> None:
 
     # 4. LOSO CONFIGURATION VALIDATION
     try:
-        validate_loso_config(config)
+        # Use config_handler for validation
+        config = config_handler.get_raw_config()
+        validate_loso_config(config_handler)
     except ValueError as e:
         print(f"❌ Configuration validation failed: {e}")
         return
 
     # 5. DATA ACCESSIBILITY CHECK
-    if not check_mounted_data(config):
+    if not check_mounted_data(config_handler):
         print(
             "Error: Some data paths are not accessible. Please check the configuration."
         )
@@ -243,9 +234,11 @@ def main() -> None:
     # 6. OUTPUT DIRECTORY SETUP
     print("\n🔄 Setting up output directory structure...")
 
-    # Create output directory structure
+    # Create output directory structure using config handler
     try:
-        output_path: str = create_output_directory(config)
+        output_path: str = str(config_handler.output_dir)
+        Path(output_path).mkdir(parents=True, exist_ok=True)
+        print(f"✅ Output directory created: {output_path}")
     except Exception as e:
         print(f"Error: Failed to create output directory: {e}")
         return
@@ -260,11 +253,10 @@ def main() -> None:
     output_dir: Path = Path(output_path)
 
     # Check if transformed data already exists using robust checking
-    transformed_reuse: str = config.get("data_input", {}).get("reuse_transformed", "No")
-    if transformed_reuse == "Yes":
-        transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
+    if config_handler.reuse_transformed:
+        transformed_keys: List[str] = config_handler.transformed_keys
         can_reuse, reason = check_stage_reuse_robust(
-            output_dir, "transformed", config, transformed_keys, transformed_reuse
+            output_dir, "transformed", config, transformed_keys, "Yes"
         )
         if can_reuse:
             print(f"✅ {reason}")
@@ -282,10 +274,10 @@ def main() -> None:
     # 8. SPARK PROCESSING EXECUTION
     print("\n🚀 Initializing Spark and processing subjects...")
 
-    # Process subjects with spark (this will handle processed_subjects stage internally)
-    spark: SparkSession = get_spark_session(config)
+    # Process subjects with spark - pass config_handler instead of raw config
+    spark: SparkSession = get_spark_session(config_handler)
     spark_start_time: float = time.time()
-    result: Dict[str, str] = process_subjects(spark, config)
+    result: Dict[str, str] = process_subjects(spark, config_handler)
 
     print(f"Processing result: {result}")
 

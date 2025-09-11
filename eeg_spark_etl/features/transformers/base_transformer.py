@@ -11,8 +11,15 @@ Transforms fall into two computational categories:
 This requires changing the dense vectors into arrays, do the transformation and then back to dense vectors. Slower and less efficient. Can be used with any library.
 """
 
-from typing import Any, Dict, Tuple, Optional, List
+from typing import Any, Dict, Tuple, Optional, List, Union
 from pyspark.sql import DataFrame
+
+# Import UnifiedConfigHandler for type hints
+try:
+    from config_handler import UnifiedConfigHandler
+except ImportError:
+    # Fallback for when config_handler is not available
+    UnifiedConfigHandler = None
 
 
 class BaseTransformer:
@@ -23,14 +30,22 @@ class BaseTransformer:
     the required methods.
     """
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Union['UnifiedConfigHandler', Dict[str, Any]]):
         """
         Initialize the transformer with configuration.
-        
+
         Args:
-            config: Configuration dictionary containing transformation settings
+            config: UnifiedConfigHandler instance or legacy configuration dictionary
         """
         self.config = config
+
+        # Handle both UnifiedConfigHandler and legacy dict
+        if hasattr(config, 'get_raw_config'):
+            self.use_config_handler = True
+            self.raw_config = config.get_raw_config()
+        else:
+            self.use_config_handler = False
+            self.raw_config = config
         self.is_fitted = False
         self.split_manager = None  # Will be set by pipeline
         
