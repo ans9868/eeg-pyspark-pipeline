@@ -39,7 +39,7 @@ class SVDTransformer(BaseTransformer):
         Whether to compute U matrix (left singular vectors)
     """
     
-    def __init__(self, config: Dict[str, Any] = None, k: int = 10, compute_u: bool = False):
+    def __init__(self, config: 'UnifiedConfigHandler' = None, k: int = 10, compute_u: bool = False):
         if config is None:
             config = {}
         super().__init__(config)

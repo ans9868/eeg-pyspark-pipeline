@@ -1,10 +1,10 @@
 #!/bin/bash
-"""
-Containerized test runner for EEG PySpark Pipeline.
-
-This script builds a test container and runs tests inside it,
-ensuring tests run in the same environment as production.
-"""
+#
+# Containerized test runner for EEG PySpark Pipeline.
+#
+# This script builds a test container and runs tests inside it,
+# ensuring tests run in the same environment as production.
+#
 
 set -e  # Exit on any error
 
@@ -15,8 +15,9 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-# Default values
-IMAGE_NAME="eeg-pyspark-test"
+# Default values (matching Makefile)
+IMAGE_NAME="eeg-spark-pipeline"
+TAG="latest"
 CONTAINER_NAME="eeg-pyspark-test-container"
 TEST_SUITE="all"
 VERBOSE=false
@@ -123,6 +124,14 @@ fi
 
 print_success "Docker is available"
 
+# Check if make is available
+if ! command -v make &> /dev/null; then
+    print_error "make is not installed or not in PATH"
+    exit 1
+fi
+
+print_success "make is available"
+
 # Check if we're in the right directory
 if [ ! -d "eeg_spark_etl" ]; then
     print_error "eeg_spark_etl directory not found. Please run from the pipeline root directory."
@@ -131,20 +140,30 @@ fi
 
 print_success "Running from correct directory"
 
-# Build test image
-print_status "Building test image: $IMAGE_NAME"
+# Build test image using Makefile
+print_status "Building test image: $IMAGE_NAME using Makefile"
 
-BUILD_ARGS=""
-if [ "$REBUILD" = true ]; then
-    BUILD_ARGS="--no-cache"
-fi
-
-if ! docker build $BUILD_ARGS -t "$IMAGE_NAME" .; then
-    print_error "Failed to build test image"
+# Check if Makefile exists
+if [ ! -f "Makefile" ]; then
+    print_error "Makefile not found. Please run from the pipeline root directory."
     exit 1
 fi
 
-print_success "Test image built successfully"
+# Use Makefile to build the image
+if [ "$REBUILD" = true ]; then
+    print_status "Force rebuilding image (no cache)..."
+    if ! make build-no-cache; then
+        print_error "Failed to build test image using Makefile"
+        exit 1
+    fi
+else
+    if ! make build; then
+        print_error "Failed to build test image using Makefile"
+        exit 1
+    fi
+fi
+
+print_success "Test image built successfully using Makefile"
 
 # Prepare test command
 TEST_CMD="python run_tests.py"
@@ -185,14 +204,14 @@ if ! docker run --rm \
     --name "$CONTAINER_NAME" \
     -v "$TEST_RESULTS_DIR:/app/test_results" \
     -e PYTHONPATH=/app \
-    "$IMAGE_NAME" \
+    "$IMAGE_NAME:$TAG" \
     bash -c "$TEST_CMD && cp -r /app/htmlcov /app/test_results/ 2>/dev/null || true"; then
     
     print_error "Tests failed in container"
     
     if [ "$CLEANUP" = true ]; then
         print_status "Cleaning up..."
-        docker rmi "$IMAGE_NAME" 2>/dev/null || true
+        docker rmi "$IMAGE_NAME:$TAG" 2>/dev/null || true
         rm -rf "$TEST_RESULTS_DIR"
     fi
     
@@ -211,10 +230,11 @@ fi
 # Cleanup
 if [ "$CLEANUP" = true ]; then
     print_status "Cleaning up..."
-    docker rmi "$IMAGE_NAME" 2>/dev/null || true
+    docker rmi "$IMAGE_NAME:$TAG" 2>/dev/null || true
     rm -rf "$TEST_RESULTS_DIR"
     print_success "Cleanup completed"
 fi
 
 print_success "🎉 All tests passed!"
 echo "================================================================"
+

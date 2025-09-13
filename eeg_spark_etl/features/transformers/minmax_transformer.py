@@ -48,12 +48,8 @@ class MinMaxTransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse MinMax configuration from config."""
-        if self.use_config_handler:
-            # Use UnifiedConfigHandler property accessors
-            transformation_config = self.config.get_feature_transformation_config()
-        else:
-            # Legacy dict access
-            transformation_config = self.raw_config.get('feature_transformation', {})
+        # Use UnifiedConfigHandler property accessors
+        transformation_config = self.config.get_feature_transformation_config()
 
         # Get range from config if specified
         if 'minmax_range' in transformation_config:
@@ -70,10 +66,7 @@ class MinMaxTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        if self.use_config_handler:
-            output_format = self.config.output_format
-        else:
-            output_format = self.raw_config.get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

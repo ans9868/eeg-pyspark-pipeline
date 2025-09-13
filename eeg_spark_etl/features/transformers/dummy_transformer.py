@@ -44,7 +44,7 @@ class DummyTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

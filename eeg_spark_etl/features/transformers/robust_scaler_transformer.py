@@ -41,12 +41,12 @@ class RobustScalerTransformer(BaseTransformer):
     Output: DataFrame with 'features' column containing scaled DenseVector for downstream processing.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: 'UnifiedConfigHandler') -> None:
         """
         Initialize the RobustScaler transformer.
         
         Args:
-            config: Configuration dictionary
+            config: UnifiedConfigHandler instance
         """
         super().__init__(config)
         self.robust_scaler_model = None
@@ -59,10 +59,7 @@ class RobustScalerTransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse RobustScaler configuration from config."""
-        if hasattr(self, 'use_config_handler') and self.use_config_handler:
-            transformation_config = self.config.get_feature_transformation_config()
-        else:
-            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
+        transformation_config = self.config.get_feature_transformation_config()
         
         # Get RobustScaler parameters from config
         self.lower_quantile = transformation_config.get('robust_scaler_lower', 0.25)
@@ -81,10 +78,7 @@ class RobustScalerTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format."""
-        if hasattr(self, 'use_config_handler') and self.use_config_handler:
-            output_format = self.config.output_format
-        else:
-            output_format = getattr(self, 'raw_config', self.config).get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

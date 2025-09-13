@@ -35,18 +35,18 @@ class Log1pTransformer(BaseTransformer):
     Test subjects remain unchanged to demonstrate proper train/test split.
     """
     
-    def __init__(self, config: Dict[str, Any]) -> None:
+    def __init__(self, config: 'UnifiedConfigHandler') -> None:
         """
         Initialize the Log1p transformer.
         
         Args:
-            config: Configuration dictionary
+            config: UnifiedConfigHandler instance
         """
         super().__init__(config)
         self.train_subjects_used_in_fit: Set[str] = set()  # Track subjects used during fitting
         
         # Log1p configuration
-        transformation_config = config.get('feature_transformation', {})
+        transformation_config = self.config.get_feature_transformation_config()
         self.apply_to_all_features = transformation_config.get('log1p_apply_to_all', True)
         
         # Validate that we're using ML format
@@ -54,7 +54,7 @@ class Log1pTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

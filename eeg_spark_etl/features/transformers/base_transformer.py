@@ -41,7 +41,6 @@ class BaseTransformer:
 
         # Use UnifiedConfigHandler
         self.use_config_handler = True
-        self.raw_config = config.get_raw_config()
         self.is_fitted = False
         self.split_manager = None  # Will be set by pipeline
         

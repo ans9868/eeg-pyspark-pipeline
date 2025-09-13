@@ -47,10 +47,7 @@ class PCATransformer(BaseTransformer):
     
     def _parse_config(self):
         """Parse PCA configuration from config."""
-        if hasattr(self, 'use_config_handler') and self.use_config_handler:
-            transformation_config = self.config.get_feature_transformation_config()
-        else:
-            transformation_config = getattr(self, 'raw_config', self.config).get('feature_transformation', {})
+        transformation_config = self.config.get_feature_transformation_config()
         transformations = transformation_config.get('transformations', 'None')
         
         # Determine PCA mode and parameters
@@ -66,7 +63,7 @@ class PCATransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format."""
-        output_format = self.config.get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

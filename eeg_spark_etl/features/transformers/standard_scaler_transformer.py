@@ -44,10 +44,7 @@ class StandardScalerTransformer(BaseTransformer):
         self.scaler_model = None  # Will hold the fitted StandardScaler model
 
         # StandardScaler configuration
-        if self.use_config_handler:
-            transformation_config = self.config.get_feature_transformation_config()
-        else:
-            transformation_config = self.raw_config.get('feature_transformation', {})
+        transformation_config = self.config.get_feature_transformation_config()
 
         self.with_mean = transformation_config.get('standard_scaler_with_mean', True)
         self.with_std = transformation_config.get('standard_scaler_with_std', True)
@@ -57,10 +54,7 @@ class StandardScalerTransformer(BaseTransformer):
     
     def _validate_format(self):
         """Validate that we're using ML format (analysis not supported yet)."""
-        if self.use_config_handler:
-            output_format = self.config.output_format
-        else:
-            output_format = self.raw_config.get('feature_extraction', {}).get('output_format', 'analysis')
+        output_format = self.config.output_format
         
         if output_format == 'analysis':
             raise ValueError(

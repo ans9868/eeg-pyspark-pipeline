@@ -16,7 +16,14 @@ from .robust_scaler_transformer import RobustScalerTransformer
 from .normalizer_transformer import NormalizerTransformer
 from .log1p_transformer import Log1pTransformer
 from .svd_transformer import SVDTransformer
-from ...utils import extract_subject_id
+try:
+    from ...utils import extract_subject_id
+except ImportError:
+    # Fallback for when running as standalone module
+    import sys
+    from pathlib import Path
+    sys.path.append(str(Path(__file__).parent.parent.parent))
+    from utils import extract_subject_id
 
 # Import UnifiedConfigHandler for type hints
 try:
