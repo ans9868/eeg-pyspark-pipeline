@@ -163,7 +163,7 @@ singularity run --bind ./data:/app/data containers/eeg-pyspark-pipeline.sif
 
 ```bash
 # Run tests
-python -m pytest tests/
+python run_all_tests.py
 
 # Type checking
 mypy eeg_spark_etl/

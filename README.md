@@ -156,14 +156,17 @@ pyspark:
 ## 🧪 Testing
 
 ```bash
-# Run all tests
-python -m pytest tests/ -v
+# Run all tests using the custom test runner
+python run_all_tests.py
 
-# Test specific transformers
-python -m pytest tests/test_standard_scaler_transformer.py -v
+# Run tests with verbose output
+python run_all_tests.py --verbose
 
-# Run transformer tests in the ETL module
-python -m pytest eeg_spark_etl/tests/ -v
+# Run tests matching a specific pattern
+python run_all_tests.py --test-pattern "transformer"
+
+# Run tests in Docker container
+./run_tests_container.sh
 
 # Type checking
 mypy eeg_spark_etl/
