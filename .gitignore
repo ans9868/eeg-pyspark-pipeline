@@ -108,11 +108,6 @@ dmypy.json
 # Project specific
 logs/
 data/
-tests/
-test_*.py
-*_test.py
-test_*.sh
-*_test.sh
 
 # Docker
 .dockerignore
