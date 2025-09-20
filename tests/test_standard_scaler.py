@@ -13,15 +13,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Add the eeg_spark_etl package to the path
 sys.path.append(str(Path(__file__).parent.parent))
 
-# Import and run the manual test
-from test_standard_scaler_transformer import run_manual_test
+# Import and run the main test function
+from test_standard_scaler_transformer import main
 
 if __name__ == "__main__":
     print("🚀 Starting StandardScaler Transformer Test...")
     print("=" * 60)
     
     try:
-        run_manual_test()
+        main()
         print("\n" + "=" * 60)
         print("🎉 All tests passed! StandardScaler is working correctly.")
     except Exception as e:
