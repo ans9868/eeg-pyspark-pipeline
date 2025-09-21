@@ -22,6 +22,7 @@ CONTAINER_NAME="eeg-pyspark-test-container"
 TEST_SUITE="all"
 VERBOSE=false
 COVERAGE=false
+LIVE=false
 CLEANUP=true
 
 # Function to print colored output
@@ -51,6 +52,7 @@ show_usage() {
     echo "  -c, --coverage        Generate coverage report"
     echo "  -f, --test-file FILE  Run specific test file"
     echo "  -m, --markers MARKERS Pytest markers to filter tests"
+    echo "  -l, --live            Show live test output (stream results in real-time)"
     echo "  --no-cleanup          Don't remove container after tests"
     echo "  --rebuild             Force rebuild of test image"
     echo "  -h, --help            Show this help message"
@@ -61,6 +63,7 @@ show_usage() {
     echo "  $0 --suite transformers --verbose    # Run transformer tests with verbose output"
     echo "  $0 --coverage                        # Run tests with coverage report"
     echo "  $0 --test-file tests/test_transformers.py  # Run specific test file"
+    echo "  $0 --live                            # Show live test output"
     echo "  $0 --markers 'spark and not slow'    # Run spark tests that are not slow"
 }
 
@@ -86,6 +89,10 @@ while [[ $# -gt 0 ]]; do
         -m|--markers)
             MARKERS="$2"
             shift 2
+            ;;
+        -l|--live)
+            LIVE=true
+            shift
             ;;
         --no-cleanup)
             CLEANUP=false
@@ -176,6 +183,9 @@ if [ "$COVERAGE" = true ]; then
     TEST_CMD="$TEST_CMD --coverage"
 fi
 
+if [ "$LIVE" = true ]; then
+    TEST_CMD="$TEST_CMD --live"
+fi
 
 if [ -n "$MARKERS" ]; then
     TEST_CMD="$TEST_CMD --markers '$MARKERS'"

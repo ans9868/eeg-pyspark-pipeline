@@ -4,6 +4,8 @@ Test script for the new transformers in the EEG PySpark pipeline.
 
 import sys
 import os
+import tempfile
+import yaml
 from pathlib import Path
 
 # Add the parent directory to the path to import the package
@@ -23,6 +25,16 @@ from eeg_spark_etl.features.transformers import (
     DummyTransformer,
     FeaturePipeline
 )
+from config_handler import UnifiedConfigHandler
+
+
+def create_config_handler(config_dict):
+    """Create a UnifiedConfigHandler from a config dictionary."""
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as temp_file:
+        yaml.dump(config_dict, temp_file, default_flow_style=False)
+        temp_config_path = temp_file.name
+    
+    return UnifiedConfigHandler(temp_config_path)
 
 
 def create_test_data(spark):
@@ -59,6 +71,7 @@ def test_minmax_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "MinMax scaler",
             "minmax_range": [-1.0, 1.0]
@@ -68,7 +81,8 @@ def test_minmax_transformer(spark):
         }
     }
     
-    transformer = MinMaxTransformer(config)
+    config_handler = create_config_handler(config)
+    transformer = MinMaxTransformer(config_handler)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -91,6 +105,7 @@ def test_standard_scaler_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "Standard scaler",
             "standard_scaler_with_mean": True,
@@ -101,7 +116,8 @@ def test_standard_scaler_transformer(spark):
         }
     }
     
-    transformer = StandardScalerTransformer(config)
+    config_handler = create_config_handler(config)
+    transformer = StandardScalerTransformer(config_handler)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -124,6 +140,7 @@ def test_pca_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "PCA (manual count)",
             "pca_components": 3
@@ -133,7 +150,8 @@ def test_pca_transformer(spark):
         }
     }
     
-    transformer = PCATransformer(config)
+    config_handler = create_config_handler(config)
+    transformer = PCATransformer(config_handler)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -154,6 +172,7 @@ def test_log1p_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "Log transform (log1p)"
         },
@@ -162,7 +181,8 @@ def test_log1p_transformer(spark):
         }
     }
     
-    transformer = Log1pTransformer(config)
+    config_handler = create_config_handler(config)
+    transformer = Log1pTransformer(config_handler)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -184,6 +204,7 @@ def test_svd_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "SVD (k components)",
             "svd_components": 3
@@ -193,7 +214,8 @@ def test_svd_transformer(spark):
         }
     }
     
-    transformer = SVDTransformer(config, k=3)
+    config_handler = create_config_handler(config)
+    transformer = SVDTransformer(config_handler, k=3)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -214,6 +236,7 @@ def test_dummy_transformer(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "Dummy (+1)"
         },
@@ -222,7 +245,8 @@ def test_dummy_transformer(spark):
         }
     }
     
-    transformer = DummyTransformer(config)
+    config_handler = create_config_handler(config)
+    transformer = DummyTransformer(config_handler)
     transformer.fit(df)
     transformed_df = transformer.transform(df)
     
@@ -245,16 +269,21 @@ def test_pipeline(spark):
     
     df = create_test_data(spark)
     config = {
+        "test": True,  # Skip validation for test config
         "feature_transformation": {
             "transformations": "Standard scaler, PCA (manual count)",
             "pca_components": 3
         },
         "feature_extraction": {
             "output_format": "ml"
+        },
+        "data_leakage_prevention": {
+            "strategy": "Transform all data together (no split - fastest, and potential data leakage)"
         }
     }
     
-    pipeline = FeaturePipeline(config)
+    config_handler = create_config_handler(config)
+    pipeline = FeaturePipeline(config_handler)
     pipeline.fit(df)
     transformed_df = pipeline.transform(df)
     

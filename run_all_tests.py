@@ -27,7 +27,7 @@ class TestRunner:
     
     def __init__(self, verbose: bool = False, test_pattern: Optional[str] = None,
                  suite: str = 'all', test_file: Optional[str] = None,
-                 markers: Optional[str] = None, coverage: bool = False):
+                 markers: Optional[str] = None, coverage: bool = False, live: bool = False):
         """
         Initialize the test runner.
         
@@ -38,8 +38,7 @@ class TestRunner:
             test_file: Run specific test file
             markers: Pytest markers to filter tests (not implemented yet)
             coverage: Generate coverage report (not implemented yet)
-            
-        Note: Live output is always enabled by default
+            live: Show live test output (stream results in real-time)
         """
         self.verbose = verbose
         self.test_pattern = test_pattern
@@ -47,7 +46,7 @@ class TestRunner:
         self.test_file = test_file
         self.markers = markers
         self.coverage = coverage
-        self.live = True  # Always show live output
+        self.live = live
         self.passed_tests = []
         self.failed_tests = []
         self.skipped_tests = []
@@ -303,6 +302,79 @@ class TestRunner:
             self.failed_tests.append((test_name, str(e)))
             return False
         
+    def _categorize_test(self, test_name: str) -> str:
+        """Categorize test based on filename (hardcoded mapping)."""
+        # Unit Tests - individual transformer components
+        unit_tests = [
+            'test_dummy_transformer.py',
+            'test_minmax_transformer.py', 
+            'test_normalizer_transformer.py',
+            'test_robust_scaler_transformer.py',
+            'test_log1p_transformer.py',
+            'test_standard_scaler_transformer.py',
+            'test_standard_scaler.py'
+        ]
+        
+        # Integration Tests - component interactions
+        integration_tests = [
+            'test_transformers.py',
+            'test_transformer_stacking.py',
+            'test_data_io.py',
+            'test_duplicate_check.py'
+        ]
+        
+        # Data Pipeline Tests - end-to-end data processing
+        pipeline_tests = [
+            'test_train_test_split.py',
+            'test_dummy_split_functionality.py',
+            'test_data_leakage.py'
+        ]
+        
+        if test_name in unit_tests:
+            return 'Unit Tests'
+        elif test_name in integration_tests:
+            return 'Integration Tests'
+        elif test_name in pipeline_tests:
+            return 'Data Pipeline Tests'
+        else:
+            return 'Other Tests'
+    
+    def _display_categorized_tests(self):
+        """Display passed tests organized by category."""
+        # Group tests by category
+        categories = {}
+        for test_name, duration in self.passed_tests:
+            category = self._categorize_test(test_name)
+            if category not in categories:
+                categories[category] = []
+            categories[category].append((test_name, duration))
+        
+        # Display by category
+        print(f"\n✅ Passed Tests ({len(self.passed_tests)}):")
+        
+        for category, tests in categories.items():
+            print(f"\n   📋 {category} ({len(tests)}):")
+            for test_name, duration in tests:
+                print(f"      • {test_name} ({duration:.2f}s)")
+
+    def _display_categorized_failed_tests(self):
+        """Display failed tests organized by category."""
+        # Group tests by category
+        categories = {}
+        for test_name, reason in self.failed_tests:
+            category = self._categorize_test(test_name)
+            if category not in categories:
+                categories[category] = []
+            categories[category].append((test_name, reason))
+        
+        # Display by category
+        print(f"\n❌ Failed Tests ({len(self.failed_tests)}):")
+        
+        for category, tests in categories.items():
+            print(f"\n   📋 {category} ({len(tests)}):")
+            for test_name, reason in tests:
+                print(f"      • {test_name}: {reason}")
+
     def print_summary(self):
         """Print a comprehensive test summary."""
         self.print_header("Test Summary")
@@ -315,14 +387,10 @@ class TestRunner:
         print(f"⏭️  Skipped: {len(self.skipped_tests)}")
         
         if self.passed_tests:
-            print(f"\n✅ Passed Tests ({len(self.passed_tests)}):")
-            for test_name, duration in self.passed_tests:
-                print(f"   • {test_name} ({duration:.2f}s)")
+            self._display_categorized_tests()
                 
         if self.failed_tests:
-            print(f"\n❌ Failed Tests ({len(self.failed_tests)}):")
-            for test_name, reason in self.failed_tests:
-                print(f"   • {test_name}: {reason}")
+            self._display_categorized_failed_tests()
                 
         if self.skipped_tests:
             print(f"\n⏭️  Skipped Tests ({len(self.skipped_tests)}):")
@@ -437,9 +505,10 @@ Examples:
     python3 run_all_tests.py --verbose          # Run with verbose output
     python3 run_all_tests.py --test-pattern dummy  # Run only tests matching 'dummy'
     python3 run_all_tests.py --test-pattern "transformer|split"  # Run transformer and split tests
-           python3 run_all_tests.py --suite transformers  # Run only transformer tests
-           python3 run_all_tests.py --suite unit        # Run only unit tests
-           python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
+    python3 run_all_tests.py --suite transformers  # Run only transformer tests
+    python3 run_all_tests.py --suite unit        # Run only unit tests
+    python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
+    python3 run_all_tests.py --live              # Show live test output
         """
     )
     
@@ -481,6 +550,12 @@ Examples:
         help="Generate coverage report (not implemented yet)"
     )
 
+    parser.add_argument(
+        "--live", "-l",
+        action="store_true",
+        help="Show live test output (stream results in real-time)"
+    )
+
     
     
     args = parser.parse_args()
@@ -492,7 +567,8 @@ Examples:
         suite=args.suite,
         test_file=args.test_file,
         markers=args.markers,
-        coverage=args.coverage
+        coverage=args.coverage,
+        live=args.live
     )
     success = runner.run_all_tests()
     
