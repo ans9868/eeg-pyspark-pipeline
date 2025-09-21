@@ -47,6 +47,10 @@ COPY ./eeg_spark_etl/ ./eeg_spark_etl/
 COPY ./main.py /app/main.py
 COPY ./config_handler_temp.py /app/config_handler.py
 
+# Copy test files
+COPY ./run_all_tests.py /app/run_all_tests.py
+COPY ./tests/ ./tests/
+
 # Set environment variables for Numba/MNE compatibility in Docker
 ENV NUMBA_CACHE_DIR=/tmp/numba_cache
 ENV NUMBA_DISABLE_JIT=1

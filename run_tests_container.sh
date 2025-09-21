@@ -22,7 +22,6 @@ CONTAINER_NAME="eeg-pyspark-test-container"
 TEST_SUITE="all"
 VERBOSE=false
 COVERAGE=false
-PARALLEL=false
 CLEANUP=true
 
 # Function to print colored output
@@ -50,7 +49,6 @@ show_usage() {
     echo "  -s, --suite SUITE     Test suite to run (unit|integration|spark|transformers|data_io|slow|all)"
     echo "  -v, --verbose         Enable verbose output"
     echo "  -c, --coverage        Generate coverage report"
-    echo "  -p, --parallel        Run tests in parallel"
     echo "  -f, --test-file FILE  Run specific test file"
     echo "  -m, --markers MARKERS Pytest markers to filter tests"
     echo "  --no-cleanup          Don't remove container after tests"
@@ -79,10 +77,6 @@ while [[ $# -gt 0 ]]; do
             ;;
         -c|--coverage)
             COVERAGE=true
-            shift
-            ;;
-        -p|--parallel)
-            PARALLEL=true
             shift
             ;;
         -f|--test-file)
@@ -166,7 +160,7 @@ fi
 print_success "Test image built successfully using Makefile"
 
 # Prepare test command
-TEST_CMD="python run_tests.py"
+TEST_CMD="python run_all_tests.py"
 
 if [ -n "$TEST_FILE" ]; then
     TEST_CMD="$TEST_CMD --test-file $TEST_FILE"
@@ -182,9 +176,6 @@ if [ "$COVERAGE" = true ]; then
     TEST_CMD="$TEST_CMD --coverage"
 fi
 
-if [ "$PARALLEL" = true ]; then
-    TEST_CMD="$TEST_CMD --parallel"
-fi
 
 if [ -n "$MARKERS" ]; then
     TEST_CMD="$TEST_CMD --markers '$MARKERS'"
@@ -200,18 +191,36 @@ TEST_RESULTS_DIR=$(mktemp -d)
 print_status "Test results will be saved to: $TEST_RESULTS_DIR"
 
 # Run the container
+print_status "Docker command: docker run --rm --name $CONTAINER_NAME -v $TEST_RESULTS_DIR:/app/test_results $IMAGE_NAME:$TAG bash -c \"...\""
+# -e PYTHONPATH=/opt/bitnami/spark/python/:/opt/bitnami/spark/python/lib/py4j.zip: \
 if ! docker run --rm \
     --name "$CONTAINER_NAME" \
     -v "$TEST_RESULTS_DIR:/app/test_results" \
-    -e PYTHONPATH=/app \
+    -e PYTHONPATH=/opt/bitnami/spark/python/:/opt/bitnami/spark/python/lib/py4j.zip: \
     "$IMAGE_NAME:$TAG" \
-    bash -c "$TEST_CMD && cp -r /app/htmlcov /app/test_results/ 2>/dev/null || true"; then
+    bash -c "
+echo '=== PYTHON ENVIRONMENT DIAGNOSTICS ==='
+echo 'Which python:'
+which python
+echo 'Python version:'
+python --version
+echo 'Python path:'
+python -c 'import sys; print(\"\\n\".join(sys.path))'
+echo 'Environment variables:'
+env | grep -i python
+env | grep -i spark
+echo 'Trying to import pyspark:'
+python -c 'import pyspark; print(\"PySpark import successful\")' || echo 'PySpark import failed'
+echo '=== END DIAGNOSTICS ==='
+echo ''
+$TEST_CMD && cp -r /app/htmlcov /app/test_results/ 2>/dev/null || true
+"; then
     
     print_error "Tests failed in container"
     
     if [ "$CLEANUP" = true ]; then
         print_status "Cleaning up..."
-        docker rmi "$IMAGE_NAME:$TAG" 2>/dev/null || true
+        # docker rmi "$IMAGE_NAME:$TAG" 2>/dev/null || true
         rm -rf "$TEST_RESULTS_DIR"
     fi
     
@@ -230,11 +239,9 @@ fi
 # Cleanup
 if [ "$CLEANUP" = true ]; then
     print_status "Cleaning up..."
-    docker rmi "$IMAGE_NAME:$TAG" 2>/dev/null || true
     rm -rf "$TEST_RESULTS_DIR"
     print_success "Cleanup completed"
 fi
 
-print_success "🎉 All tests passed!"
 echo "================================================================"
 

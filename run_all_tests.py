@@ -25,16 +25,26 @@ import re
 class TestRunner:
     """Test runner for EEG PySpark Pipeline tests."""
     
-    def __init__(self, verbose: bool = False, test_pattern: Optional[str] = None):
+    def __init__(self, verbose: bool = False, test_pattern: Optional[str] = None, 
+                 suite: str = 'all', test_file: Optional[str] = None, 
+                 markers: Optional[str] = None, coverage: bool = False):
         """
         Initialize the test runner.
         
         Args:
             verbose: Enable verbose output
             test_pattern: Optional regex pattern to filter test files
+            suite: Test suite to run (unit, integration, spark, transformers, data_io, slow, all)
+            test_file: Run specific test file
+            markers: Pytest markers to filter tests (not implemented yet)
+            coverage: Generate coverage report (not implemented yet)
         """
         self.verbose = verbose
         self.test_pattern = test_pattern
+        self.suite = suite
+        self.test_file = test_file
+        self.markers = markers
+        self.coverage = coverage
         self.passed_tests = []
         self.failed_tests = []
         self.skipped_tests = []
@@ -87,6 +97,7 @@ class TestRunner:
         print(f"🔄 Running {test_name}")
         if description:
             print(f"   📝 {description}")
+        print(f"   ⏱️  Started at: {time.strftime('%H:%M:%S')}")
             
         start_time = time.time()
         
@@ -94,6 +105,12 @@ class TestRunner:
             # Set up environment for proper imports
             env = dict(os.environ)
             env['PYTHONPATH'] = str(self.base_dir.parent)  # Add parent directory to Python path
+            
+            # Add Spark Python path to PYTHONPATH for PySpark imports
+            if 'PYTHONPATH' in os.environ:
+                env['PYTHONPATH'] = os.environ['PYTHONPATH'] + ':' + str(self.base_dir.parent)
+            else:
+                env['PYTHONPATH'] = str(self.base_dir.parent)
 
             # Run the test
             result = subprocess.run(
@@ -109,10 +126,12 @@ class TestRunner:
             
             if result.returncode == 0:
                 print(f"✅ {test_name} passed ({duration:.2f}s)")
+                print(f"   ⏱️  Completed at: {time.strftime('%H:%M:%S')}")
                 self.passed_tests.append((test_name, duration))
                 return True
             else:
                 print(f"❌ {test_name} failed ({duration:.2f}s)")
+                print(f"   ⏱️  Failed at: {time.strftime('%H:%M:%S')}")
                 if not self.verbose and result.stderr:
                     print(f"   Error: {result.stderr.strip()}")
                 self.failed_tests.append((test_name, f"Exit code {result.returncode}"))
@@ -232,6 +251,12 @@ class TestRunner:
             # Set up environment for proper imports
             env = dict(os.environ)
             env['PYTHONPATH'] = str(self.base_dir.parent)
+            
+            # Add Spark Python path to PYTHONPATH for PySpark imports
+            if 'PYTHONPATH' in os.environ:
+                env['PYTHONPATH'] = os.environ['PYTHONPATH'] + ':' + str(self.base_dir.parent)
+            else:
+                raise ValueError("PYTHONPATH is not set")
 
             # Run from parent directory so config paths work
             result = subprocess.run(
@@ -309,19 +334,36 @@ class TestRunner:
         self.print_header("EEG PySpark Pipeline Test Suite")
         
         print(f"🔍 Test Pattern Filter: {self.test_pattern or 'None (all tests)'}")
+        print(f"🎯 Test Suite: {self.suite}")
+        if self.test_file:
+            print(f"📄 Specific Test File: {self.test_file}")
         print(f"📁 Base Directory: {self.base_dir}")
         print(f"📁 ETL Tests Directory: {self.etl_tests_dir}")
         print(f"📁 Root Tests Directory: {self.root_tests_dir}")
         
         start_time = time.time()
         
-        # Run all test categories
+        # Handle specific test file
+        if self.test_file:
+            return self.run_specific_test_file(self.test_file)
+        
+        # Run tests based on suite
         all_results = []
-        all_results.extend(self.run_transformer_tests())
-        all_results.extend(self.run_split_tests())
-        all_results.extend(self.run_utility_tests())
-        all_results.extend(self.run_root_tests())
-        all_results.extend(self.run_config_integration_tests())
+        
+        if self.suite in ['all', 'transformers']:
+            all_results.extend(self.run_transformer_tests())
+        
+        if self.suite in ['all', 'integration']:
+            all_results.extend(self.run_split_tests())
+        
+        if self.suite in ['all', 'unit']:
+            all_results.extend(self.run_utility_tests())
+        
+        if self.suite in ['all', 'spark', 'data_io']:
+            all_results.extend(self.run_root_tests())
+        
+        if self.suite in ['all', 'integration']:
+            all_results.extend(self.run_config_integration_tests())
         
         total_duration = time.time() - start_time
         
@@ -331,6 +373,44 @@ class TestRunner:
         print(f"\n⏱️  Total Duration: {total_duration:.2f} seconds")
         
         return success
+    
+    def run_specific_test_file(self, test_file: str) -> bool:
+        """
+        Run a specific test file.
+        
+        Args:
+            test_file: Path to the test file to run
+            
+        Returns:
+            True if test passed, False otherwise
+        """
+        self.print_header(f"Running Specific Test File: {test_file}")
+        
+        # Convert relative path to absolute if needed
+        if not os.path.isabs(test_file):
+            test_file = os.path.join(self.base_dir, test_file)
+        
+        if not os.path.exists(test_file):
+            print(f"❌ Test file not found: {test_file}")
+            return False
+        
+        print(f"📄 Running test file: {test_file}")
+        
+        start_time = time.time()
+        
+        # Run the specific test file
+        result = self.run_single_test(Path(test_file))
+        
+        duration = time.time() - start_time
+        
+        if result:
+            print(f"✅ Test file passed in {duration:.2f} seconds")
+            self.passed_tests.append(test_file)
+        else:
+            print(f"❌ Test file failed in {duration:.2f} seconds")
+            self.failed_tests.append(test_file)
+        
+        return result
 
 
 def main():
@@ -344,6 +424,9 @@ Examples:
     python3 run_all_tests.py --verbose          # Run with verbose output
     python3 run_all_tests.py --test-pattern dummy  # Run only tests matching 'dummy'
     python3 run_all_tests.py --test-pattern "transformer|split"  # Run transformer and split tests
+    python3 run_all_tests.py --suite transformers  # Run only transformer tests
+    python3 run_all_tests.py --suite unit        # Run only unit tests
+    python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
         """
     )
     
@@ -359,10 +442,44 @@ Examples:
         help="Regex pattern to filter test files (e.g., 'dummy', 'transformer.*split')"
     )
     
+    # Container script compatibility arguments
+    parser.add_argument(
+        "--suite", "-s",
+        choices=['unit', 'integration', 'spark', 'transformers', 'data_io', 'slow', 'all'],
+        default='all',
+        help="Test suite to run (default: all)"
+    )
+    
+    parser.add_argument(
+        "--test-file", "-f",
+        type=str,
+        help="Run specific test file"
+    )
+    
+    parser.add_argument(
+        "--markers", "-m",
+        type=str,
+        help="Pytest markers to filter tests (not implemented yet)"
+    )
+    
+    parser.add_argument(
+        "--coverage", "-c",
+        action="store_true",
+        help="Generate coverage report (not implemented yet)"
+    )
+    
+    
     args = parser.parse_args()
     
     # Create and run test runner
-    runner = TestRunner(verbose=args.verbose, test_pattern=args.test_pattern)
+    runner = TestRunner(
+        verbose=args.verbose, 
+        test_pattern=args.test_pattern,
+        suite=args.suite,
+        test_file=args.test_file,
+        markers=args.markers,
+        coverage=args.coverage
+    )
     success = runner.run_all_tests()
     
     # Exit with appropriate code
