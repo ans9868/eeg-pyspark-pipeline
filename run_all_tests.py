@@ -25,8 +25,8 @@ import re
 class TestRunner:
     """Test runner for EEG PySpark Pipeline tests."""
     
-    def __init__(self, verbose: bool = False, test_pattern: Optional[str] = None, 
-                 suite: str = 'all', test_file: Optional[str] = None, 
+    def __init__(self, verbose: bool = False, test_pattern: Optional[str] = None,
+                 suite: str = 'all', test_file: Optional[str] = None,
                  markers: Optional[str] = None, coverage: bool = False):
         """
         Initialize the test runner.
@@ -38,6 +38,8 @@ class TestRunner:
             test_file: Run specific test file
             markers: Pytest markers to filter tests (not implemented yet)
             coverage: Generate coverage report (not implemented yet)
+            
+        Note: Live output is always enabled by default
         """
         self.verbose = verbose
         self.test_pattern = test_pattern
@@ -45,6 +47,7 @@ class TestRunner:
         self.test_file = test_file
         self.markers = markers
         self.coverage = coverage
+        self.live = True  # Always show live output
         self.passed_tests = []
         self.failed_tests = []
         self.skipped_tests = []
@@ -113,14 +116,24 @@ class TestRunner:
                 env['PYTHONPATH'] = str(self.base_dir.parent)
 
             # Run the test
-            result = subprocess.run(
-                [sys.executable, str(test_file)],
-                capture_output=not self.verbose,
-                text=True,
-                cwd=self.base_dir,
-                env=env,
-                timeout=300  # 5 minute timeout per test
-            )
+            if self.live:
+                # Live mode: show output in real-time
+                result = subprocess.run(
+                    [sys.executable, str(test_file)],
+                    cwd=self.base_dir,
+                    env=env,
+                    timeout=300  # 5 minute timeout per test
+                )
+            else:
+                # Normal mode: capture output
+                result = subprocess.run(
+                    [sys.executable, str(test_file)],
+                    capture_output=not self.verbose,
+                    text=True,
+                    cwd=self.base_dir,
+                    env=env,
+                    timeout=300  # 5 minute timeout per test
+                )
             
             duration = time.time() - start_time
             
@@ -424,9 +437,9 @@ Examples:
     python3 run_all_tests.py --verbose          # Run with verbose output
     python3 run_all_tests.py --test-pattern dummy  # Run only tests matching 'dummy'
     python3 run_all_tests.py --test-pattern "transformer|split"  # Run transformer and split tests
-    python3 run_all_tests.py --suite transformers  # Run only transformer tests
-    python3 run_all_tests.py --suite unit        # Run only unit tests
-    python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
+           python3 run_all_tests.py --suite transformers  # Run only transformer tests
+           python3 run_all_tests.py --suite unit        # Run only unit tests
+           python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
         """
     )
     
@@ -467,13 +480,14 @@ Examples:
         action="store_true",
         help="Generate coverage report (not implemented yet)"
     )
+
     
     
     args = parser.parse_args()
     
     # Create and run test runner
     runner = TestRunner(
-        verbose=args.verbose, 
+        verbose=args.verbose,
         test_pattern=args.test_pattern,
         suite=args.suite,
         test_file=args.test_file,
