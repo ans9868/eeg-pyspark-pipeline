@@ -69,7 +69,7 @@ def test_dummy_minmax_stack():
             'minmax_range': [-1.0, 1.0]
         },
         'data_leakage_prevention': {
-            'strategy': 'Transform all data together (no split - fastest, and potential data leakage)'
+            'strategy': 'Transform all data together (intra subject split) (no split - fastest, and potential data leakage)'
         }
     }
     
@@ -142,7 +142,7 @@ def test_robust_normalizer_stack():
             'normalizer_p': 2.0  # L2 normalization
         },
         'data_leakage_prevention': {
-            'strategy': 'Transform all data together (no split - fastest, and potential data leakage)'
+            'strategy': 'Transform all data together (intra subject split) (no split - fastest, and potential data leakage)'
         }
     }
     
@@ -206,7 +206,7 @@ def test_three_transformer_stack():
             'normalizer_p': 2.0  # L2 normalization
         },
         'data_leakage_prevention': {
-            'strategy': 'Transform all data together (no split - fastest, and potential data leakage)'
+            'strategy': 'Transform all data together (intra subject split) (no split - fastest, and potential data leakage)'
         }
     }
     
@@ -276,7 +276,7 @@ def test_order_matters():
             'minmax_range': [0.0, 1.0]
         },
         'data_leakage_prevention': {
-            'strategy': 'Transform all data together (no split - fastest, and potential data leakage)'
+            'strategy': 'Transform all data together (intra subject split) (no split - fastest, and potential data leakage)'
         }
     }
     
@@ -289,7 +289,7 @@ def test_order_matters():
             'minmax_range': [0.0, 1.0]
         },
         'data_leakage_prevention': {
-            'strategy': 'Transform all data together (no split - fastest, and potential data leakage)'
+            'strategy': 'Transform all data together (intra subject split) (no split - fastest, and potential data leakage)'
         }
     }
     
@@ -394,7 +394,7 @@ def test_stacking_with_train_test_split():
             'normalizer_p': 2.0  # L2 normalization
         },
         'data_leakage_prevention': {
-            'strategy': '1 test/1 train split with transforms applied to training set only (faster, single split)',
+            'strategy': '1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)',
             'single_split_method': 'Automatically split subjects (e.g., 5 test subjects)',
             'test_subjects_count': 2
         }

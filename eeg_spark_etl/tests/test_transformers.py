@@ -278,7 +278,7 @@ def test_pipeline(spark):
             "output_format": "ml"
         },
         "data_leakage_prevention": {
-            "strategy": "Transform all data together (no split - fastest, and potential data leakage)"
+            "strategy": "Transform all data together (intra subject split) (no split - fastest, and potential data leakage)"
         }
     }
     

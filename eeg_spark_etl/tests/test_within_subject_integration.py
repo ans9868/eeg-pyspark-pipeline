@@ -74,7 +74,7 @@ def create_integration_test_config(output_dir: str) -> str:
             "output_format": "ml"
         },
         "data_leakage_prevention": {
-            "strategy": "Within-subject train/test split (80/20 per subject) - each subject contributes to both train and test",
+            "strategy": "Within-subject (intra subject split) train/test split (80/20 per subject) - each subject contributes to both train and test",
             "within_subject_split": {
                 "train_ratio": 0.8,
                 "test_ratio": 0.2,

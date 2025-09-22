@@ -15,7 +15,7 @@ except ImportError:
     UnifiedConfigHandler = None
 
 
-def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: int = None, loso_folds: list = None) -> tuple[DataFrame, DataFrame]:
+def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: int = None, lpso_folds: list = None) -> tuple[DataFrame, DataFrame]:
     """
     Apply feature transformations to the DataFrame based on the config.
 
@@ -25,8 +25,8 @@ def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: 
     Args:
         df: DataFrame containing extracted features
         config: UnifiedConfigHandler instance
-        fold_idx: Index of the current LOSO fold (for LOSO processing)
-        loso_folds: List of test subject paths for each fold (for LOSO processing)
+        fold_idx: Index of the current LPSO fold (for LPSO processing)
+        lpso_folds: List of test subject paths for each fold (for LPSO processing)
 
     Returns:
         Tuple of (transformed_train_df, transformed_test_df)
@@ -50,10 +50,10 @@ def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: 
     try:
         pipeline = FeaturePipeline(config)
         
-        # Update LOSO fold if provided
-        if fold_idx is not None and loso_folds is not None:
-            print(f"🎯 Updating pipeline for LOSO fold {fold_idx + 1}...")
-            pipeline.update_loso_fold(fold_idx, loso_folds)
+        # Update LPSO fold if provided
+        if fold_idx is not None and lpso_folds is not None:
+            print(f"🎯 Updating pipeline for LPSO fold {fold_idx + 1}...")
+            pipeline.update_lpso_fold(fold_idx, lpso_folds)
         
         # Transform data with proper train/test splitting
         transformed_train_df, transformed_test_df = pipeline.fit_transform(df)

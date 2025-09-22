@@ -34,7 +34,7 @@ singularity run --bind ./data:/app/data,./config:/app/config \
 - **PSD Methods**: Welch and multitaper spectral density estimation
 
 ### **Machine Learning Ready**
-- **Data Leakage Prevention**: LOSO (Leave-One-Subject-Out) and train/test splits
+- **Data Leakage Prevention**: LPSO (Leave-P-Subjects-Out) and train/test splits
 - **Feature Transformations**: 8+ transformer types with proper train/test isolation
 - **Output Formats**: Analysis format (long-form) and ML format (wide-form with DenseVectors)
 - **Robust Validation**: Comprehensive configuration validation and error handling
@@ -116,8 +116,8 @@ eeg-pyspark-pipeline/
 ### **Data Leakage Prevention**
 ```yaml
 data_leakage_prevention:
-  strategy: "LOSO (Leave-One-Subject-Out)"
-  loso_folds:
+  strategy: "LPSO (Leave-P-Subjects-Out)"
+  lpso_folds:
     - ["/data/control/sub-001_eeg.set"]
     - ["/data/control/sub-002_eeg.set"]
   # OR

@@ -344,7 +344,7 @@ def test_normalizer_train_test_split():
             'normalizer_p': 2.0
         },
         'data_leakage_prevention': {
-            'strategy': '1 test/1 train split with transforms applied to training set only (faster, single split)',
+            'strategy': '1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)',
             'single_split_method': 'Manually select test subjects',
             'test_subjects_paths': ['/path/to/sub-003/eeg/data.set'],
             'test_subjects_count': 1

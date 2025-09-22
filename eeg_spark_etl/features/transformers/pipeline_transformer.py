@@ -88,13 +88,13 @@ class TrainTestSplitManager:
             else:
                 data_leakage_config = self.config.get('data_leakage_prevention', {})
             self._parse_single_split_config(data_leakage_config)
-        elif 'LOSO (Leave-One-Subject-Out)' in strategy:
-            print("🎯 LOSO strategy detected - split handling will be managed by process_subjects.py")
-            # For LOSO, the actual splitting is handled by process_subjects.py
+        elif 'LPSO (Leave-P-Subjects-Out)' in strategy:
+            print("🎯 LPSO strategy detected - split handling will be managed by process_subjects.py")
+            # For LPSO, the actual splitting is handled by process_subjects.py
             # We just need to ensure no additional splitting happens here
             self.train_subjects = set()
             self.test_subjects = set()
-        elif 'Within-subject train/test split' in strategy:
+        elif 'Within-subject' in strategy and 'train/test split' in strategy:
             print("🎯 Within-subject split strategy detected - each subject will be split 80/20")
             # For within-subject split, we don't pre-assign subjects to train/test
             # Instead, we'll split each subject's data during the actual splitting
@@ -385,19 +385,19 @@ class TrainTestSplitManager:
     #     
     #     return train_subject_df, test_subject_df
     
-    def update_loso_fold(self, fold_idx: int, loso_folds: List[List[str]]) -> None:
+    def update_lpso_fold(self, fold_idx: int, lpso_folds: List[List[str]]) -> None:
         """
-        Update train/test subjects for a specific LOSO fold.
+        Update train/test subjects for a specific LPSO fold.
         
         Args:
-            fold_idx: Index of the current LOSO fold (0-based)
-            loso_folds: List of test subject paths for each fold
+            fold_idx: Index of the current LPSO fold (0-based)
+            lpso_folds: List of test subject paths for each fold
         """
-        if fold_idx >= len(loso_folds):
-            raise ValueError(f"Fold index {fold_idx} is out of range. Total folds: {len(loso_folds)}")
+        if fold_idx >= len(lpso_folds):
+            raise ValueError(f"Fold index {fold_idx} is out of range. Total folds: {len(lpso_folds)}")
         
         # Get test subjects for this fold
-        test_subject_paths = loso_folds[fold_idx]
+        test_subject_paths = lpso_folds[fold_idx]
         
         # Extract subject IDs from test paths
         test_subject_ids = set()
@@ -414,14 +414,14 @@ class TrainTestSplitManager:
         # Validate that we have training subjects
         if not self.train_subjects:
             raise ValueError(
-                f"❌ LOSO Fold {fold_idx + 1} has no training subjects! "
+                f"❌ LPSO Fold {fold_idx + 1} has no training subjects! "
                 f"Test subjects: {sorted(self.test_subjects)}, "
                 f"All subjects: {sorted(self.all_subjects)}. "
                 f"This configuration leaves out all subjects as test data, which prevents "
                 f"transformers from fitting. Please ensure at least one subject remains for training."
             )
         
-        print(f"🎯 LOSO Fold {fold_idx + 1}: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
+        print(f"🎯 LPSO Fold {fold_idx + 1}: {len(self.train_subjects)} train, {len(self.test_subjects)} test subjects")
         print(f"   Test subjects: {sorted(self.test_subjects)}")
 
 
@@ -872,12 +872,12 @@ class FeaturePipeline(BaseTransformer):
         
         return True
     
-    def update_loso_fold(self, fold_idx: int, loso_folds: List[List[str]]) -> None:
+    def update_lpso_fold(self, fold_idx: int, lpso_folds: List[List[str]]) -> None:
         """
-        Update the split manager for a specific LOSO fold.
+        Update the split manager for a specific LPSO fold.
         
         Args:
-            fold_idx: Index of the current LOSO fold (0-based)
-            loso_folds: List of test subject paths for each fold
+            fold_idx: Index of the current LPSO fold (0-based)
+            lpso_folds: List of test subject paths for each fold
         """
-        self.split_manager.update_loso_fold(fold_idx, loso_folds)
+        self.split_manager.update_lpso_fold(fold_idx, lpso_folds)

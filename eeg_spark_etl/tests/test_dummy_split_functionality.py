@@ -181,7 +181,7 @@ def test_train_test_split():
                 "output_format": "ml"
             },
             "data_leakage_prevention": {
-                "strategy": "1 test/1 train split with transforms applied to training set only (faster, single split)",
+                "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
                 "single_split_method": "Automatically split subjects (e.g., 5 test subjects)",
                 "test_subjects_count": 2
             },
@@ -302,7 +302,7 @@ def test_manual_split():
                 "output_format": "ml"
             },
             "data_leakage_prevention": {
-                "strategy": "1 test/1 train split with transforms applied to training set only (faster, single split)",
+                "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
                 "single_split_method": "Manually select test subjects",
                 "test_subjects_paths": [
                     "/path/to/sub-003/eeg/data.set",

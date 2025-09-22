@@ -70,7 +70,7 @@ def test_split_manager():
             }
         },
         "data_leakage_prevention": {
-            "strategy": "1 test/1 train split with transforms applied to training set only (faster, single split)",
+            "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
             "single_split_method": "Automatically split subjects (e.g., 5 test subjects)",
             "test_subjects_count": 2
         }
@@ -130,7 +130,7 @@ def test_pipeline_with_split(spark: SparkSession):
             "output_format": "ml"
         },
         "data_leakage_prevention": {
-            "strategy": "1 test/1 train split with transforms applied to training set only (faster, single split)",
+            "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
             "single_split_method": "Automatically split subjects (e.g., 5 test subjects)",
             "test_subjects_count": 2
         },
@@ -226,7 +226,7 @@ def test_no_split_config():
             "output_format": "ml"
         },
         "data_leakage_prevention": {
-            "strategy": "Transform all data together (no split - fastest, and potential data leakage)"
+            "strategy": "Transform all data together (intra subject split) (no split - fastest, and potential data leakage)"
         },
         "feature_transformation": {
             "transformations": "Dummy (+1)",
@@ -282,7 +282,7 @@ def test_within_subject_split(spark: SparkSession):
             "output_format": "ml"
         },
         "data_leakage_prevention": {
-            "strategy": "Within-subject train/test split (80/20 per subject) - each subject contributes to both train and test",
+            "strategy": "Within-subject (intra subject split) train/test split (80/20 per subject) - each subject contributes to both train and test",
             "within_subject_split": {
                 "train_ratio": 0.8,
                 "test_ratio": 0.2,

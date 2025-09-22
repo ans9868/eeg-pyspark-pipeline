@@ -137,15 +137,15 @@ def save_transformed_data(
     show_intermediate_counts: bool = False
 ) -> None:
     """
-    Reusable function to save transformed data for all strategies (transform all, 1 train/1 test, LOSO).
+    Reusable function to save transformed data for all strategies (transform all, 1 train/1 test, LPSO).
 
     Args:
         transformed_train_df: DataFrame with training data to save
         transformed_test_df: DataFrame with test data to save (can be None for all_data_together)
         output_dir: Base output directory
         config: UnifiedConfigHandler instance or legacy configuration dictionary
-        strategy_type: Type of strategy ('loso', 'train_test_split', 'all_data_together')
-        fold_info: Dictionary with fold information (for LOSO)
+        strategy_type: Type of strategy ('lpso', 'train_test_split', 'all_data_together')
+        fold_info: Dictionary with fold information (for LPSO)
         show_intermediate_results: Whether to show intermediate results
         show_intermediate_counts: Whether to show intermediate counts
     """
@@ -200,9 +200,9 @@ def save_transformed_data(
             print(f"   📊 Test data shape: {transformed_test_df.count()} rows")
     
     # Determine save path based on strategy type
-    if strategy_type == 'loso':
-        if fold_info and fold_info.get('is_loso_fold'):
-            # LOSO individual fold: save in subdirectory named after test subjects
+    if strategy_type == 'lpso':
+        if fold_info and fold_info.get('is_lpso_fold'):
+            # LPSO individual fold: save in subdirectory named after test subjects
             test_subject_ids = fold_info.get('test_subject_ids', [])
             fold_dir_name = "_".join(sorted(test_subject_ids))
             fold_save_path = save_transformed_path / fold_dir_name
@@ -214,23 +214,23 @@ def save_transformed_data(
             train_data_path.mkdir(parents=True, exist_ok=True)
             test_data_path.mkdir(parents=True, exist_ok=True)
             
-            print(f"   📁 Saving LOSO fold to: {fold_save_path}")
+            print(f"   📁 Saving LPSO fold to: {fold_save_path}")
             print(f"      📁 Train data: {train_data_path}")
             print(f"      📁 Test data: {test_data_path}")
             
             # Save train data
             if transformed_train_df is not None:
-                transformed_train_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_train_parquet")
-                safe_parquet_write(transformed_train_df, str(train_data_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')} train data")
+                transformed_train_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_train_parquet")
+                safe_parquet_write(transformed_train_df, str(train_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} train data")
             
             # Save test data
             if transformed_test_df is not None:
-                transformed_test_df.rdd.setName(f"save_loso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
-                safe_parquet_write(transformed_test_df, str(test_data_path), f"LOSO fold {fold_info.get('fold_idx', 'unknown')} test data")
+                transformed_test_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
+                safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data")
             
-        elif fold_info and fold_info.get('is_loso_combined'):
-            # LOSO combined: Skip saving combined directory to prevent data leakage
-            print("   ⚠️  Skipping combined LOSO directory to prevent data leakage")
+        elif fold_info and fold_info.get('is_lpso_combined'):
+            # LPSO combined: Skip saving combined directory to prevent data leakage
+            print("   ⚠️  Skipping combined LPSO directory to prevent data leakage")
             print("   💡 Use individual fold directories for proper cross-validation")
             
             # Save config hash for this stage (but not the data)
@@ -674,28 +674,28 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         if show_intermediate_counts:
             print(f"   📊 Input DataFrame has {processed_subjects_df.count()} rows")
         
-        # Check if LOSO is enabled
+        # Check if LPSO is enabled
         if use_config_handler:
-            use_loso: bool = config_handler.uses_loso
-            loso_folds: List[List[str]] = config_handler.loso_folds or []
-            loso_metadata: Dict[str, Any] = config_handler.get_data_leakage_prevention_config().get('loso_metadata', {})
+            use_lpso: bool = config_handler.uses_lpso
+            lpso_folds: List[List[str]] = config_handler.lpso_folds or []
+            lpso_metadata: Dict[str, Any] = config_handler.get_data_leakage_prevention_config().get('lpso_metadata', {})
         else:
             # Legacy dict access
-            use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
-            loso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('loso_folds', [])
-            loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+            use_lpso: bool = config.get('data_leakage_prevention', {}).get('use_lpso', False)
+            lpso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('lpso_folds', [])
+            lpso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('lpso_metadata', {})
 
-        if use_loso:
-            print("🎯 LOSO (Leave-One-Subject-Out) processing enabled...")
+        if use_lpso:
+            print("🎯 LPSO (Leave-P-Subjects-Out) processing enabled...")
             
-            if not loso_folds:
-                print("❌ ERROR: LOSO folds not found in configuration")
-                raise ValueError("LOSO folds not found in configuration")
+            if not lpso_folds:
+                print("❌ ERROR: LPSO folds not found in configuration")
+                raise ValueError("LPSO folds not found in configuration")
             
-            print(f"   📊 Processing {len(loso_folds)} LOSO folds...")
-            print(f"   📈 Each fold leaves out {loso_metadata.get('subjects_per_group', 'unknown')} subjects per group")
+            print(f"   📊 Processing {len(lpso_folds)} LPSO folds...")
+            print(f"   📈 Each fold leaves out {lpso_metadata.get('subjects_per_group', 'unknown')} subjects per group")
             
-            # Create transformed directory for LOSO
+            # Create transformed directory for LPSO
             if use_config_handler:
                 save_transformed_flag = config_handler.save_transformed
             else:
@@ -707,10 +707,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 save_transformed_path: Path = output_dir / "transformed"
                 save_transformed_path.mkdir(parents=True, exist_ok=True)
             
-            # Process each LOSO fold
+            # Process each LPSO fold
             all_transformed_dfs = []
-            for fold_idx, test_subject_paths in enumerate(loso_folds):
-                print(f"   🔄 Processing LOSO fold {fold_idx + 1}/{len(loso_folds)}...")
+            for fold_idx, test_subject_paths in enumerate(lpso_folds):
+                print(f"   🔄 Processing LPSO fold {fold_idx + 1}/{len(lpso_folds)}...")
                 
                 # Extract subject IDs from test paths for directory naming
                 test_subject_ids = []
@@ -724,7 +724,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 fold_config = config.copy()
                 fold_config['data_leakage_prevention'] = config['data_leakage_prevention'].copy()
                 fold_config['data_leakage_prevention']['test_subjects_paths'] = test_subject_paths
-                fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split with transforms applied to training set only (faster, single split)"
+                fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)"
                 fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
                 
                 # Create a new UnifiedConfigHandler with the modified config
@@ -747,12 +747,12 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                         processed_subjects_df, 
                         fold_config_handler, 
                         fold_idx=fold_idx, 
-                        loso_folds=loso_folds
+                        lpso_folds=lpso_folds
                     )
                     
                     # Save this fold using the reusable function
                     fold_info = {
-                        'is_loso_fold': True,
+                        'is_lpso_fold': True,
                         'fold_idx': fold_idx + 1,
                         'test_subject_ids': test_subject_ids
                     }
@@ -760,7 +760,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                         transformed_train_df, 
                         output_dir, 
                         fold_config_handler, 
-                        strategy_type='loso',
+                        strategy_type='lpso',
                         transformed_test_df=transformed_test_df,
                         fold_info=fold_info,
                         show_intermediate_results=show_intermediate_results,
@@ -785,8 +785,8 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                     print(f"      ❌ Error processing fold {fold_idx + 1}: {e}")
                     raise
             
-            # All LOSO folds completed - no need to combine since each fold is saved separately
-            print(f"   ✅ Completed all {len(loso_folds)} LOSO folds")
+            # All LPSO folds completed - no need to combine since each fold is saved separately
+            print(f"   ✅ Completed all {len(lpso_folds)} LPSO folds")
             print("💾 STEP 6: SAVE CONFIGURED - Individual fold directories saved")
             print("   ✅ Each fold saved in separate directory with train/test splits")
             print("   💡 Use individual fold directories for proper cross-validation")
@@ -801,13 +801,13 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             if show_intermediate_counts:
                 print("   📊 Individual fold directories saved - no combined DataFrame")
             
-            # LOSO processing completed successfully - skip non-LOSO processing
-            print("✅ LOSO processing completed - skipping non-LOSO processing")
+            # LPSO processing completed successfully - skip non-LPSO processing
+            print("✅ LPSO processing completed - skipping non-LPSO processing")
         
-        elif not use_loso:
-            # Original non-LOSO processing (only when use_loso is False)
-            print("🔄 Non-LOSO processing enabled...")
-            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config_handler, fold_idx=None, loso_folds=None)
+        elif not use_lpso:
+            # Original non-LPSO processing (only when use_lpso is False)
+            print("🔄 Non-LPSO processing enabled...")
+            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config_handler, fold_idx=None, lpso_folds=None)
         
             # Combine train and test for final output (maintaining original behavior)
             transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
@@ -832,7 +832,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             
             if '1 test/1 train split' in strategy:
                 strategy_type = 'train_test_split'
-            elif 'Within-subject train/test split' in strategy:
+            elif 'Within-subject' in strategy and 'train/test split' in strategy:
                 strategy_type = 'within_subject_split'
             elif 'Transform all data together' in strategy:
                 strategy_type = 'all_data_together'
@@ -846,7 +846,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 config_handler, 
                 strategy_type=strategy_type,
                 transformed_test_df=transformed_test_df,
-                fold_info=None,  # Not LOSO, so no fold info
+                fold_info=None,  # Not LPSO, so no fold info
                 show_intermediate_results=show_intermediate_results,
                 show_intermediate_counts=show_intermediate_counts
             )
@@ -857,12 +857,12 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 final_count = final_df.count()
         
         # Clean up cached DataFrames to free memory
-        if use_loso:
-            # LOSO cleanup - individual fold DataFrames are already cleaned up in the loop
+        if use_lpso:
+            # LPSO cleanup - individual fold DataFrames are already cleaned up in the loop
             # No combined DataFrame to clean up since each fold is saved separately
-            print("   🧹 LOSO cleanup: Individual fold DataFrames already cleaned up")
-        elif not use_loso:
-            # Non-LOSO cleanup
+            print("   🧹 LPSO cleanup: Individual fold DataFrames already cleaned up")
+        elif not use_lpso:
+            # Non-LPSO cleanup
             transformed_df.unpersist()
             transformed_train_df.unpersist()
             if transformed_test_df is not None:
@@ -901,17 +901,17 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     print(f"🎯 PROCESSING COMPLETED SUCCESSFULLY!")
     if show_intermediate_counts and final_df is not None:
         print(f"   📊 Total final features: {final_df.count()}")
-    elif show_intermediate_counts and final_df is None and use_loso:
+    elif show_intermediate_counts and final_df is None and use_lpso:
         print(f"   📊 Individual fold directories saved - no combined count")
     print(f"   💾 Processed subjects saved: {'✅ Yes' if save_processed_subjects == 'Yes' else '❌ No'}")
     print(f"   🔄 Transformations applied: {'✅ Yes' if transform_features_flag != 'None' else '❌ No'}")
     
-    # Add LOSO information if used
-    if transform_features_flag != 'None' and use_loso:
-        loso_metadata = config_handler.get_data_leakage_prevention_config().get('loso_metadata', {})
-        total_folds = loso_metadata.get('total_folds', 'unknown')
-        subjects_per_group = loso_metadata.get('subjects_per_group', 'unknown')
-        print(f"   🎯 LOSO processing: {total_folds} folds, {subjects_per_group} subjects per group")
+    # Add LPSO information if used
+    if transform_features_flag != 'None' and use_lpso:
+        lpso_metadata = config_handler.get_data_leakage_prevention_config().get('lpso_metadata', {})
+        total_folds = lpso_metadata.get('total_folds', 'unknown')
+        subjects_per_group = lpso_metadata.get('subjects_per_group', 'unknown')
+        print(f"   🎯 LPSO processing: {total_folds} folds, {subjects_per_group} subjects per group")
         print(f"   🧹 Memory cleanup: Applied after each fold to prevent memory buildup")
     
     print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config_handler.save_transformed else '❌ No'}")

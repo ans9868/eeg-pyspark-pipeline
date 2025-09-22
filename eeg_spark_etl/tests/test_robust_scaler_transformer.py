@@ -248,7 +248,7 @@ def test_robust_scaler_train_test_split():
             'robust_scaler_with_scaling': True
         },
         'data_leakage_prevention': {
-            'strategy': '1 test/1 train split with transforms applied to training set only (faster, single split)',
+            'strategy': '1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)',
             'single_split_method': 'Manually select test subjects',
             'test_subjects_paths': ['/path/to/sub-003/eeg/data.set'],
             'test_subjects_count': 1

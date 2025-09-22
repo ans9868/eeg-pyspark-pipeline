@@ -235,7 +235,7 @@ def check_stage_complete(output_dir: Path, stage: str, config: 'UnifiedConfigHan
 def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: 'UnifiedConfigHandler' = None) -> DataFrame:
     """
     Load data from a completed stage directory.
-    Handles LOSO-specific directory structures for transformed stage.
+    Handles LPSO-specific directory structures for transformed stage.
     
     Args:
         spark: SparkSession
@@ -248,7 +248,7 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: '
     """
     stage_dir: Path = output_dir / stage
     
-    # Special handling for transformed stage with LOSO
+    # Special handling for transformed stage with LPSO
     if stage == "transformed" and config is not None:
         return _load_transformed_stage_data(spark, stage_dir, config)
     
@@ -267,7 +267,7 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: '
 
 def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
-    Load data from transformed stage, handling LOSO-specific directory structures.
+    Load data from transformed stage, handling LPSO-specific directory structures.
     
     Args:
         spark: SparkSession
@@ -279,19 +279,19 @@ def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, con
     """
     # Use UnifiedConfigHandler
     strategy = config.data_leakage_strategy
-    use_loso = config.uses_loso
+    use_lpso = config.uses_lpso
     
-    if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
-        # LOSO strategy - load from individual fold directories
-        return _load_loso_transformed_data(spark, transformed_dir, config)
+    if use_lpso and "LPSO (Leave-P-Subjects-Out)" in strategy:
+        # LPSO strategy - load from individual fold directories
+        return _load_lpso_transformed_data(spark, transformed_dir, config)
     else:
-        # Non-LOSO strategy - load from standard directories
+        # Non-LPSO strategy - load from standard directories
         return _load_standard_transformed_data(spark, transformed_dir, config)
 
 
-def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
+def _load_lpso_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
-    Load data from LOSO transformed stage by combining all fold directories.
+    Load data from LPSO transformed stage by combining all fold directories.
     
     Args:
         spark: SparkSession
@@ -299,18 +299,18 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         config: UnifiedConfigHandler
         
     Returns:
-        Combined DataFrame from all LOSO folds
+        Combined DataFrame from all LPSO folds
     """
     # Use UnifiedConfigHandler
-    loso_folds = config.loso_folds or []
+    lpso_folds = config.lpso_folds or []
     
-    if not loso_folds:
-        raise ValueError("No LOSO folds found in configuration")
+    if not lpso_folds:
+        raise ValueError("No LPSO folds found in configuration")
     
     # Load data from each fold directory
     all_dfs = []
     
-    for fold_idx, test_subject_paths in enumerate(loso_folds):
+    for fold_idx, test_subject_paths in enumerate(lpso_folds):
         # Extract subject IDs for directory naming
         from eeg_spark_etl.utils import extract_subject_id
         test_subject_ids = []
@@ -323,7 +323,7 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         fold_dir = transformed_dir / fold_dir_name
         
         if not fold_dir.exists():
-            raise FileNotFoundError(f"LOSO fold directory not found: {fold_dir}")
+            raise FileNotFoundError(f"LPSO fold directory not found: {fold_dir}")
         
         # Load train and test data from separate subdirectories
         train_data_dir = fold_dir / "train_data"
@@ -348,8 +348,8 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         train_parquet_file = train_parquet_files[0]
         test_parquet_file = test_parquet_files[0]
         
-        print(f"📥 Loading LOSO fold {fold_idx + 1} train data from: {train_parquet_file}")
-        print(f"📥 Loading LOSO fold {fold_idx + 1} test data from: {test_parquet_file}")
+        print(f"📥 Loading LPSO fold {fold_idx + 1} train data from: {train_parquet_file}")
+        print(f"📥 Loading LPSO fold {fold_idx + 1} test data from: {test_parquet_file}")
         
         train_df = spark.read.parquet(str(train_parquet_file))
         test_df = spark.read.parquet(str(test_parquet_file))
@@ -362,18 +362,18 @@ def _load_loso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
     if len(all_dfs) == 1:
         return all_dfs[0]
     else:
-        print(f"🔄 Combining {len(all_dfs)} LOSO fold DataFrames...")
+        print(f"🔄 Combining {len(all_dfs)} LPSO fold DataFrames...")
         combined_df = all_dfs[0]
         for fold_df in all_dfs[1:]:
             combined_df = combined_df.union(fold_df)
         
-        print(f"✅ Combined {len(all_dfs)} LOSO folds into single DataFrame")
+        print(f"✅ Combined {len(all_dfs)} LPSO folds into single DataFrame")
         return combined_df
 
 
 def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
     """
-    Load data from standard (non-LOSO) transformed stage.
+    Load data from standard (non-LPSO) transformed stage.
     
     Args:
         spark: SparkSession
@@ -388,7 +388,7 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
-    elif 'Within-subject train/test split' in strategy:
+    elif 'Within-subject' in strategy and 'train/test split' in strategy:
         expected_dir = transformed_dir / "within_subject_split"
     elif 'Transform all data together' in strategy:
         expected_dir = transformed_dir / "all_data_together"
@@ -435,7 +435,7 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
 def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
     """
     Robust check for stage reuse including _SUCCESS flag, config hash, and data files.
-    Handles LOSO-specific directory structures for transformed stage.
+    Handles LPSO-specific directory structures for transformed stage.
     
     Args:
         output_dir: Base output directory
@@ -453,7 +453,7 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfi
     if reuse_flag != "Yes":
         return False, f"Reuse not enabled for {stage} (flag: {reuse_flag})"
     
-    # Special handling for transformed stage with LOSO
+    # Special handling for transformed stage with LPSO
     if stage == "transformed":
         return _check_transformed_stage_reuse(output_dir, config, keys)
     
@@ -468,7 +468,7 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfi
 
 def _check_transformed_stage_reuse(output_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
-    Check if transformed stage can be reused, handling LOSO-specific directory structures.
+    Check if transformed stage can be reused, handling LPSO-specific directory structures.
     
     Args:
         output_dir: Base output directory
@@ -486,19 +486,19 @@ def _check_transformed_stage_reuse(output_dir: Path, config: 'UnifiedConfigHandl
     
     # Use UnifiedConfigHandler
     strategy = config.data_leakage_strategy
-    use_loso = config.uses_loso
+    use_lpso = config.uses_lpso
     
-    if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
-        # LOSO strategy - check for individual fold directories
-        return _check_loso_transformed_reuse(transformed_dir, config, keys)
+    if use_lpso and "LPSO (Leave-P-Subjects-Out)" in strategy:
+        # LPSO strategy - check for individual fold directories
+        return _check_lpso_transformed_reuse(transformed_dir, config, keys)
     else:
-        # Non-LOSO strategy - check for standard directories
+        # Non-LPSO strategy - check for standard directories
         return _check_standard_transformed_reuse(transformed_dir, config, keys)
 
 
-def _check_loso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
+def _check_lpso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
-    Check if LOSO transformed stage can be reused.
+    Check if LPSO transformed stage can be reused.
     
     Args:
         transformed_dir: Transformed directory path
@@ -509,11 +509,11 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigH
         Tuple of (can_reuse, reason)
     """
     # Use UnifiedConfigHandler
-    loso_folds = config.loso_folds or []
-    individual_loso = config.individual_loso
+    lpso_folds = config.lpso_folds or []
+    individual_lpso = config.individual_lpso
     
-    if not loso_folds:
-        return False, "No LOSO folds found in configuration"
+    if not lpso_folds:
+        return False, "No LPSO folds found in configuration"
     
     # Check for config hash file
     hash_file: Path = transformed_dir / ".config_hash.txt"
@@ -533,7 +533,7 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigH
     missing_folds = []
     total_parquet_files = 0
     
-    for fold_idx, test_subject_paths in enumerate(loso_folds):
+    for fold_idx, test_subject_paths in enumerate(lpso_folds):
         # Extract subject IDs for directory naming
         from eeg_spark_etl.utils import extract_subject_id
         test_subject_ids = []
@@ -578,19 +578,19 @@ def _check_loso_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigH
                         total_parquet_files += len(train_parquet_files) + len(test_parquet_files)
     
     if missing_folds:
-        return False, f"Missing LOSO fold directories or incomplete data: {', '.join(missing_folds)}"
+        return False, f"Missing LPSO fold directories or incomplete data: {', '.join(missing_folds)}"
     
     if total_parquet_files == 0:
-        return False, "No parquet files found in any LOSO fold directories"
+        return False, "No parquet files found in any LPSO fold directories"
     
     # All checks passed
-    fold_type = "individual" if individual_loso else "group-based"
-    return True, f"LOSO transformed stage is complete ({len(loso_folds)} {fold_type} folds, {total_parquet_files} parquet files)"
+    fold_type = "individual" if individual_lpso else "group-based"
+    return True, f"LPSO transformed stage is complete ({len(lpso_folds)} {fold_type} folds, {total_parquet_files} parquet files)"
 
 
 def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
-    Check if standard (non-LOSO) transformed stage can be reused.
+    Check if standard (non-LPSO) transformed stage can be reused.
     
     Args:
         transformed_dir: Transformed directory path
@@ -620,7 +620,7 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedCon
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
-    elif 'Within-subject train/test split' in strategy:
+    elif 'Within-subject' in strategy and 'train/test split' in strategy:
         expected_dir = transformed_dir / "within_subject_split"
     elif 'Transform all data together' in strategy:
         expected_dir = transformed_dir / "all_data_together"
@@ -675,7 +675,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 # def load_stage_data_separate(spark: SparkSession, output_dir: Path, stage: str, config: Dict[str, Any] = None) -> Tuple[DataFrame, DataFrame]:
 #     """
 #     Load train and test data separately from a completed stage directory.
-#     Handles LOSO-specific directory structures for transformed stage.
+#     Handles LPSO-specific directory structures for transformed stage.
     
 #     Args:
 #         spark: SparkSession
@@ -688,7 +688,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     """
 #     stage_dir: Path = output_dir / stage
     
-#     # Special handling for transformed stage with LOSO
+#     # Special handling for transformed stage with LPSO
 #     if stage == "transformed" and config is not None:
 #         return _load_transformed_stage_data_separate(spark, stage_dir, config)
     
@@ -699,7 +699,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 
 # def _load_transformed_stage_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
 #     """
-#     Load train and test data separately from transformed stage, handling LOSO-specific directory structures.
+#     Load train and test data separately from transformed stage, handling LPSO-specific directory structures.
     
 #     Args:
 #         spark: SparkSession
@@ -712,19 +712,19 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     # Check data leakage prevention strategy
 #     data_leakage_config = config.get('data_leakage_prevention', {})
 #     strategy = data_leakage_config.get('strategy', 'Transform all data together')
-#     use_loso = data_leakage_config.get('use_loso', False)
+#     use_lpso = data_leakage_config.get('use_lpso', False)
     
-#     if use_loso and "LOSO (Leave-One-Subject-Out)" in strategy:
-#         # LOSO strategy - load from individual fold directories
-#         return _load_loso_transformed_data_separate(spark, transformed_dir, config)
+#     if use_lpso and "LPSO (Leave-P-Subjects-Out)" in strategy:
+#         # LPSO strategy - load from individual fold directories
+#         return _load_lpso_transformed_data_separate(spark, transformed_dir, config)
 #     else:
-#         # Non-LOSO strategy - load from standard directories
+#         # Non-LPSO strategy - load from standard directories
 #         return _load_standard_transformed_data_separate(spark, transformed_dir, config)
 
 
-# def _load_loso_transformed_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
+# def _load_lpso_transformed_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
 #     """
-#     Load train and test data separately from LOSO transformed stage by combining all fold directories.
+#     Load train and test data separately from LPSO transformed stage by combining all fold directories.
     
 #     Args:
 #         spark: SparkSession
@@ -734,18 +734,18 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     Returns:
 #         Tuple of (combined_train_df, combined_test_df)
 #     """
-#     # Get LOSO configuration
+#     # Get LPSO configuration
 #     data_leakage_config = config.get('data_leakage_prevention', {})
-#     loso_folds = data_leakage_config.get('loso_folds', [])
+#     lpso_folds = data_leakage_config.get('lpso_folds', [])
     
-#     if not loso_folds:
-#         raise ValueError("No LOSO folds found in configuration")
+#     if not lpso_folds:
+#         raise ValueError("No LPSO folds found in configuration")
     
 #     # Load data from each fold directory
 #     all_train_dfs = []
 #     all_test_dfs = []
     
-#     for fold_idx, test_subject_paths in enumerate(loso_folds):
+#     for fold_idx, test_subject_paths in enumerate(lpso_folds):
 #         # Extract subject IDs for directory naming
 #         from eeg_spark_etl.utils import extract_subject_id
 #         test_subject_ids = []
@@ -758,7 +758,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         fold_dir = transformed_dir / fold_dir_name
         
 #         if not fold_dir.exists():
-#             raise FileNotFoundError(f"LOSO fold directory not found: {fold_dir}")
+#             raise FileNotFoundError(f"LPSO fold directory not found: {fold_dir}")
         
 #         # Load train and test data from separate subdirectories
 #         train_data_dir = fold_dir / "train_data"
@@ -783,8 +783,8 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         train_parquet_file = train_parquet_files[0]
 #         test_parquet_file = test_parquet_files[0]
         
-#         print(f"📥 Loading LOSO fold {fold_idx + 1} train data from: {train_parquet_file}")
-#         print(f"📥 Loading LOSO fold {fold_idx + 1} test data from: {test_parquet_file}")
+#         print(f"📥 Loading LPSO fold {fold_idx + 1} train data from: {train_parquet_file}")
+#         print(f"📥 Loading LPSO fold {fold_idx + 1} test data from: {test_parquet_file}")
         
 #         train_df = spark.read.parquet(str(train_parquet_file))
 #         test_df = spark.read.parquet(str(test_parquet_file))
@@ -796,7 +796,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     if len(all_train_dfs) == 1:
 #         combined_train_df = all_train_dfs[0]
 #     else:
-#         print(f"🔄 Combining {len(all_train_dfs)} LOSO fold train DataFrames...")
+#         print(f"🔄 Combining {len(all_train_dfs)} LPSO fold train DataFrames...")
 #         combined_train_df = all_train_dfs[0]
 #         for train_df in all_train_dfs[1:]:
 #             combined_train_df = combined_train_df.union(train_df)
@@ -805,18 +805,18 @@ At some point it may be used but may be useful in the future when we do spark ma
 #     if len(all_test_dfs) == 1:
 #         combined_test_df = all_test_dfs[0]
 #     else:
-#         print(f"🔄 Combining {len(all_test_dfs)} LOSO fold test DataFrames...")
+#         print(f"🔄 Combining {len(all_test_dfs)} LPSO fold test DataFrames...")
 #         combined_test_df = all_test_dfs[0]
 #         for test_df in all_test_dfs[1:]:
 #             combined_test_df = combined_test_df.union(test_df)
     
-#     print(f"✅ Combined {len(loso_folds)} LOSO folds into separate train and test DataFrames")
+#     print(f"✅ Combined {len(lpso_folds)} LPSO folds into separate train and test DataFrames")
 #     return combined_train_df, combined_test_df
 
 
 # def _load_standard_transformed_data_separate(spark: SparkSession, transformed_dir: Path, config: Dict[str, Any]) -> Tuple[DataFrame, DataFrame]:
 #     """
-#     Load train and test data separately from standard (non-LOSO) transformed stage.
+#     Load train and test data separately from standard (non-LPSO) transformed stage.
     
 #     Args:
 #         spark: SparkSession
