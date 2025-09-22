@@ -388,6 +388,8 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
+    elif 'Within-subject train/test split' in strategy:
+        expected_dir = transformed_dir / "within_subject_split"
     elif 'Transform all data together' in strategy:
         expected_dir = transformed_dir / "all_data_together"
     else:
@@ -414,16 +416,14 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
     # Load test data (may be empty for all_data_together strategy)
     test_parquet_files = list(test_data_dir.glob("*.parquet"))
     
-    # Load train DataFrame
-    train_parquet_file = train_parquet_files[0]
-    print(f"📥 Loading train data from: {train_parquet_file}")
-    train_df = spark.read.parquet(str(train_parquet_file))
+    # Load train DataFrame (all parquet files)
+    print(f"📥 Loading train data from: {train_data_dir}")
+    train_df = spark.read.parquet(str(train_data_dir))
     
-    # Load test DataFrame if it exists
+    # Load test DataFrame if it exists (all parquet files)
     if test_parquet_files:
-        test_parquet_file = test_parquet_files[0]
-        print(f"📥 Loading test data from: {test_parquet_file}")
-        test_df = spark.read.parquet(str(test_parquet_file))
+        print(f"📥 Loading test data from: {test_data_dir}")
+        test_df = spark.read.parquet(str(test_data_dir))
         # Combine train and test
         return train_df.union(test_df)
     else:
@@ -620,6 +620,8 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedCon
     
     if '1 test/1 train split' in strategy:
         expected_dir = transformed_dir / "train_test_split"
+    elif 'Within-subject train/test split' in strategy:
+        expected_dir = transformed_dir / "within_subject_split"
     elif 'Transform all data together' in strategy:
         expected_dir = transformed_dir / "all_data_together"
     else:

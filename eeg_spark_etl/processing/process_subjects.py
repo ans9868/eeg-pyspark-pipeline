@@ -272,6 +272,38 @@ def save_transformed_data(
         
         print("   ✅ Successfully saved train/test split transformed features!")
         
+    elif strategy_type == 'within_subject_split':
+        # Within-subject split: save in within_subject_split subdirectory
+        within_subject_save_path = save_transformed_path / "within_subject_split"
+        within_subject_save_path.mkdir(parents=True, exist_ok=True)
+        
+        # Create train_data and test_data subdirectories
+        train_data_path = within_subject_save_path / "train_data"
+        test_data_path = within_subject_save_path / "test_data"
+        train_data_path.mkdir(parents=True, exist_ok=True)
+        test_data_path.mkdir(parents=True, exist_ok=True)
+        
+        print(f"   📁 Saving within-subject split data to: {within_subject_save_path}")
+        print(f"      📁 Train data: {train_data_path}")
+        print(f"      📁 Test data: {test_data_path}")
+        
+        # Save train data
+        if transformed_train_df is not None:
+            transformed_train_df.rdd.setName("save_within_subject_split_train_features_parquet")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "within-subject split train features")
+        
+        # Save test data
+        if transformed_test_df is not None:
+            transformed_test_df.rdd.setName("save_within_subject_split_test_features_parquet")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "within-subject split test features")
+        
+        # Save config hash for this stage
+        print("   🔐 Saving configuration hash for reproducibility...")
+        transformed_keys: List[str] = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
+        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        
+        print("   ✅ Successfully saved within-subject split transformed features!")
+        
     elif strategy_type == 'all_data_together':
         # Transform all together: save in all_data_together subdirectory
         all_data_save_path = save_transformed_path / "all_data_together"
@@ -646,7 +678,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         if use_config_handler:
             use_loso: bool = config_handler.uses_loso
             loso_folds: List[List[str]] = config_handler.loso_folds or []
-            loso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+            loso_metadata: Dict[str, Any] = config_handler.get_data_leakage_prevention_config().get('loso_metadata', {})
         else:
             # Legacy dict access
             use_loso: bool = config.get('data_leakage_prevention', {}).get('use_loso', False)
@@ -727,7 +759,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                     save_transformed_data(
                         transformed_train_df, 
                         output_dir, 
-                        config, 
+                        fold_config_handler, 
                         strategy_type='loso',
                         transformed_test_df=transformed_test_df,
                         fold_info=fold_info,
@@ -775,7 +807,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         elif not use_loso:
             # Original non-LOSO processing (only when use_loso is False)
             print("🔄 Non-LOSO processing enabled...")
-            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config, fold_idx=None, loso_folds=None)
+            transformed_train_df, transformed_test_df = transform_features(processed_subjects_df, config_handler, fold_idx=None, loso_folds=None)
         
             # Combine train and test for final output (maintaining original behavior)
             transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
@@ -796,10 +828,12 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             # STEP 6: SAVE TRANSFORMED FEATURES (always save if configured)
             # ========================================
             # Determine strategy type for save function
-            strategy = config.get('data_leakage_prevention', {}).get('strategy', 'Transform all data together')
+            strategy = config_handler.data_leakage_strategy
             
             if '1 test/1 train split' in strategy:
                 strategy_type = 'train_test_split'
+            elif 'Within-subject train/test split' in strategy:
+                strategy_type = 'within_subject_split'
             elif 'Transform all data together' in strategy:
                 strategy_type = 'all_data_together'
             else:
@@ -809,7 +843,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             save_transformed_data(
                 transformed_train_df, 
                 output_dir, 
-                config, 
+                config_handler, 
                 strategy_type=strategy_type,
                 transformed_test_df=transformed_test_df,
                 fold_info=None,  # Not LOSO, so no fold info
@@ -874,16 +908,16 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     
     # Add LOSO information if used
     if transform_features_flag != 'None' and use_loso:
-        loso_metadata = config.get('data_leakage_prevention', {}).get('loso_metadata', {})
+        loso_metadata = config_handler.get_data_leakage_prevention_config().get('loso_metadata', {})
         total_folds = loso_metadata.get('total_folds', 'unknown')
         subjects_per_group = loso_metadata.get('subjects_per_group', 'unknown')
         print(f"   🎯 LOSO processing: {total_folds} folds, {subjects_per_group} subjects per group")
         print(f"   🧹 Memory cleanup: Applied after each fold to prevent memory buildup")
     
-    print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config.get('data_input', {}).get('save_transformed', 'No') == 'Yes' else '❌ No'}")
+    print(f"   💾 Transformed features saved: {'✅ Yes' if transform_features_flag != 'None' and config_handler.save_transformed else '❌ No'}")
     print("=" * 50)
     
-    return {"status": "completed", "message": f"processed subjects - saved_subjects:{save_processed_subjects}, transformed:{transform_features_flag != 'None'}, saved_transformed:{config.get('data_input', {}).get('save_transformed', 'No')}"}
+    return {"status": "completed", "message": f"processed subjects - saved_subjects:{save_processed_subjects}, transformed:{transform_features_flag != 'None'}, saved_transformed:{config_handler.save_transformed}"}
 
 
 

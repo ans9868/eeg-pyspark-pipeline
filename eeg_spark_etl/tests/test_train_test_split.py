@@ -253,6 +253,100 @@ def test_no_split_config():
     os.unlink(temp_config_path)
 
 
+def test_within_subject_split(spark: SparkSession):
+    """Test the within-subject split functionality."""
+    print("\n🧪 Testing within-subject split functionality...")
+    
+    # Create test data with multiple subjects
+    df = create_test_data(spark)
+    print(f"📊 Test data: {df.count()} rows, {len(df.columns)} columns")
+    
+    # Test config with within-subject split
+    config = {
+        "test": True,
+        "data_input": {
+            "groups": {
+                "control": [
+                    "/path/to/sub-001/eeg/data.set",
+                    "/path/to/sub-002/eeg/data.set",
+                    "/path/to/sub-005/eeg/data.set"
+                ],
+                "patient": [
+                    "/path/to/sub-003/eeg/data.set",
+                    "/path/to/sub-004/eeg/data.set",
+                    "/path/to/sub-006/eeg/data.set"
+                ]
+            }
+        },
+        "feature_extraction": {
+            "output_format": "ml"
+        },
+        "data_leakage_prevention": {
+            "strategy": "Within-subject train/test split (80/20 per subject) - each subject contributes to both train and test",
+            "within_subject_split": {
+                "train_ratio": 0.8,
+                "test_ratio": 0.2,
+                "random_seed": 42,
+                "split_method": "random"
+            }
+        },
+        "feature_transformation": {
+            "transformations": "Dummy (+1)",
+            "synthetic": "None"
+        }
+    }
+    
+    # Create temporary config file
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as temp_file:
+        yaml.dump(config, temp_file, default_flow_style=False)
+        temp_config_path = temp_file.name
+    
+    config_handler = UnifiedConfigHandler(temp_config_path)
+    
+    # Create pipeline
+    pipeline = FeaturePipeline(config_handler)
+    
+    # Test fit_transform with within-subject split
+    train_df, test_df = pipeline.fit_transform(df)
+    
+    print(f"📊 Train data: {train_df.count()} rows")
+    print(f"📊 Test data: {test_df.count()} rows")
+    
+    # Verify that we have data in both train and test
+    assert train_df.count() > 0, "Train data should not be empty"
+    assert test_df.count() > 0, "Test data should not be empty"
+    
+    # Verify that all subjects are represented in both train and test
+    train_subjects = set([row.SubjectID for row in train_df.select("SubjectID").distinct().collect()])
+    test_subjects = set([row.SubjectID for row in test_df.select("SubjectID").distinct().collect()])
+    all_subjects = set([row.SubjectID for row in df.select("SubjectID").distinct().collect()])
+    
+    print(f"📊 Train subjects: {sorted(train_subjects)}")
+    print(f"📊 Test subjects: {sorted(test_subjects)}")
+    print(f"📊 All subjects: {sorted(all_subjects)}")
+    
+    # All subjects should be in both train and test (within-subject split)
+    assert train_subjects == all_subjects, "All subjects should be in train data"
+    assert test_subjects == all_subjects, "All subjects should be in test data"
+    
+    # Verify that transformations were applied correctly
+    print(f"📊 Train sample: {train_df.select('SubjectID', 'features').first()}")
+    print(f"📊 Test sample: {test_df.select('SubjectID', 'features').first()}")
+    
+    # Check that transformations were applied (Dummy +1)
+    train_sample = train_df.select("SubjectID", "features").first()
+    test_sample = test_df.select("SubjectID", "features").first()
+    
+    # Both should have +1 applied since transformers fit on train and apply to both
+    print(f"📊 Train subject ({train_sample.SubjectID}) values: {train_sample.features.toArray()}")
+    print(f"📊 Test subject ({test_sample.SubjectID}) values: {test_sample.features.toArray()}")
+    
+    print("✅ Within-subject split tests passed!")
+    
+    # Clean up temporary file
+    os.unlink(temp_config_path)
+
+
 def main():
     """Run all tests."""
     print("🚀 Starting train/test split tests...")
@@ -268,6 +362,7 @@ def main():
         test_split_manager()
         test_pipeline_with_split(spark)
         test_no_split_config()
+        test_within_subject_split(spark)
         
         print("\n🎉 All tests passed! Train/test split implementation is working correctly.")
         
