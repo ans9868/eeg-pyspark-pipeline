@@ -186,6 +186,8 @@ class TestRunner:
             ("test_train_test_split.py", "Train/test split manager functionality"),
             ("test_dummy_split_functionality.py", "Dummy transformer split behavior"),
             ("test_data_leakage.py", "Data leakage prevention"),
+            ("test_within_subject_split.py", "Within-subject split unit tests"),
+            ("test_within_subject_integration.py", "Within-subject split integration tests"),
         ]
         
         results = []
@@ -327,7 +329,9 @@ class TestRunner:
         pipeline_tests = [
             'test_train_test_split.py',
             'test_dummy_split_functionality.py',
-            'test_data_leakage.py'
+            'test_data_leakage.py',
+            'test_within_subject_split.py',
+            'test_within_subject_integration.py'
         ]
         
         if test_name in unit_tests:

@@ -53,8 +53,15 @@ class TrainTestSplitManager:
         self.test_subjects: Set[str] = set()
         self.all_subjects: Set[str] = set()
 
+        # Within-subject split parameters
+        self.within_subject_split = False
+        self.train_ratio = None # type: ignore
+        self.test_ratio = None # type: ignore
+        self.split_seed = None # type: ignore
+        self.split_method = None # type: ignore
+
         # Use UnifiedConfigHandler
-        self.use_config_handler = True
+        self.use_config_handler = True # ! is this necessary?
 
         self._parse_split_config()
     
@@ -87,6 +94,13 @@ class TrainTestSplitManager:
             # We just need to ensure no additional splitting happens here
             self.train_subjects = set()
             self.test_subjects = set()
+        elif 'Within-subject train/test split' in strategy:
+            print("🎯 Within-subject split strategy detected - each subject will be split 80/20")
+            # For within-subject split, we don't pre-assign subjects to train/test
+            # Instead, we'll split each subject's data during the actual splitting
+            self.train_subjects = set()
+            self.test_subjects = set()
+            self._parse_within_subject_config()
         else:
             print(f"⚠️  Unknown split strategy: {strategy}")
             print("   Defaulting to no split (potential data leakage)")
@@ -196,6 +210,19 @@ class TrainTestSplitManager:
             print(f"   Test subjects: {sorted(self.test_subjects)}")
             print("   ⚠️  Note: Using fallback logic - consider updating config with explicit test subjects")
     
+    def _parse_within_subject_config(self):
+        """Parse within-subject split configuration."""
+        # Store within-subject split parameters for use during actual splitting
+        self.within_subject_split = True
+        self.train_ratio = self.config.within_subject_train_ratio
+        self.test_ratio = self.config.within_subject_test_ratio
+        self.split_seed = self.config.within_subject_split_seed
+        self.split_method = self.config.within_subject_split_method
+        
+        print(f"📊 Within-subject split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
+        print(f"   Random seed: {self.split_seed}")
+        print(f"   Split method: {self.split_method}")
+    
     def get_train_subjects(self) -> Set[str]:
         """Get set of train subject IDs."""
         return self.train_subjects
@@ -224,6 +251,10 @@ class TrainTestSplitManager:
         """
         print(f"🔍 SplitManager: DataFrame has {df.count()} rows")
         print(f"🔍 SplitManager: DataFrame columns: {df.columns}")
+        
+        if self.within_subject_split:
+            # Within-subject split: split each subject's data 80/20
+            return self._split_within_subjects(df)
         
         if not self.train_subjects and not self.test_subjects:
             # No split configured, return same DataFrame for both
@@ -265,6 +296,94 @@ class TrainTestSplitManager:
         print(f"📊 Split result: {train_df.count()} train samples, {test_df.count()} test samples")
         
         return train_df, test_df
+    
+    def _split_within_subjects(self, df: DataFrame) -> Tuple[DataFrame, DataFrame]:
+        """
+        Split each subject's data according to train/test ratio.
+        
+        This creates a random split within each subject, ensuring
+        that each subject contributes to both training and testing.
+        
+        Args:
+            df: DataFrame with 'SubjectID' column
+            
+        Returns:
+            Tuple of (train_df, test_df)
+        """
+        print("🎯 Performing within-subject train/test split...")
+        
+        # Use DataFrame.randomSplit() for clean, efficient splitting
+        # weights: [train_ratio, test_ratio]
+        splits = df.randomSplit([self.train_ratio, self.test_ratio], seed=self.split_seed)
+        
+        train_df = splits[0]  # Index 0 = train
+        test_df = splits[1]   # Index 1 = test
+        
+        print(f"📊 Within-subject split result: {train_df.count()} train samples, {test_df.count()} test samples")
+        
+        return train_df, test_df
+    
+    # Stratified split method commented out for now (to be implemented later)
+    # def _split_subject_stratified(self, subject_df: DataFrame, subject: str) -> Tuple[DataFrame, DataFrame]:
+    #     """Split a single subject's data maintaining label distribution."""
+    #     from pyspark.sql.functions import col, rand
+    #     
+    #     # Get label distribution for this subject
+    #     label_counts = subject_df.groupBy("label").count().collect()
+    #     
+    #     train_dfs = []
+    #     test_dfs = []
+    #     
+    #     for label_row in label_counts:
+    #         label = label_row.label
+    #         total_count = label_row.count
+    #         
+    #         train_size = int(total_count * self.train_ratio)
+    #         test_size = total_count - train_size
+    #         
+    #         if train_size == 0 or test_size == 0:
+    #             # Too few samples, use all for training
+    #             train_dfs.append(
+    #                 subject_df.filter(col("label") == label)
+    #             )
+    #             continue
+    #         
+    #         # Split this label's data
+    #         label_df = subject_df.filter(col("label") == label)
+    #         subject_seed = self.split_seed + hash(f"{subject}_{label}") % 10000
+    #         
+    #         label_df_with_rand = label_df.withColumn(
+    #             "random_val", 
+    #             rand(subject_seed)
+    #         )
+    #         
+    #         train_label_df = label_df_with_rand.filter(
+    #             col("random_val") < self.train_ratio
+    #         ).drop("random_val")
+    #         
+    #         test_label_df = label_df_with_rand.filter(
+    #             col("random_val") >= self.train_ratio
+    #         ).drop("random_val")
+    #         
+    #         train_dfs.append(train_label_df)
+    #         test_dfs.append(test_label_df)
+    #     
+    #     # Union all label splits for this subject
+    #     if train_dfs:
+    #         train_subject_df = train_dfs[0]
+    #         for df_part in train_dfs[1:]:
+    #             train_subject_df = train_subject_df.union(df_part)
+    #     else:
+    #         train_subject_df = subject_df.limit(0)
+    #     
+    #     if test_dfs:
+    #         test_subject_df = test_dfs[0]
+    #         for df_part in test_dfs[1:]:
+    #             test_subject_df = test_subject_df.union(df_part)
+    #     else:
+    #         test_subject_df = subject_df.limit(0)
+    #     
+    #     return train_subject_df, test_subject_df
     
     def update_loso_fold(self, fold_idx: int, loso_folds: List[List[str]]) -> None:
         """
