@@ -4,7 +4,7 @@
 project:
   name: "standard_scaler_test"
   output_dir: "./test_output"
-  experiment_type: "ML (Classification)"
+  experiment_type: "ML Classification"
   subjects_or_events: "subjects"
   artifact_removal: "None"
   deployment_method: "Docker"

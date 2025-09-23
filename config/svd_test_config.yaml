@@ -1,5 +1,5 @@
 # Minimal config for testing SVD transformer
-processing_type: "ML (Clustering)"
+processing_type: "ML Clustering"
 data_input:
   raw_data_path: "./data/sample"
   processed_subjects_path: "./data/transformations1.2.0/processed_subjects"
