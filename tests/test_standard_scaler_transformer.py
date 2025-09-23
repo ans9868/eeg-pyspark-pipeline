@@ -56,7 +56,7 @@ def create_dummy_config():
             "standard_scaler_with_std": True
         },
         "data_leakage_prevention": {
-            "strategy": "1 test/1 train split with transforms applied to training set only",
+            "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
             "single_split_method": "Manually select test subjects and provide full paths",
             "test_subjects_count": 2,
             "test_subjects_paths": [
@@ -352,7 +352,7 @@ def test_standard_scaler_with_real_config():
             "standard_scaler_with_std": True
         },
         "data_leakage_prevention": {
-            "strategy": "1 test/1 train split with transforms applied to training set only",
+            "strategy": "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)",
             "single_split_method": "Manually select test subjects and provide full paths",
             "test_subjects_count": 1,
             "test_subjects_paths": ["/data/test/sub-003_eeg.set"]

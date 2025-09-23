@@ -83,7 +83,7 @@ def test_transform_all_data_together():
                 "output_format": "ml"
             },
             "data_leakage_prevention": {
-                "strategy": "Transform all data together"
+                "strategy": "Transform all data together (intra subject split) (no split - fastest, and potential data leakage)"
             },
             "feature_transformation": {
                 "transformations": "Dummy (+1)",
