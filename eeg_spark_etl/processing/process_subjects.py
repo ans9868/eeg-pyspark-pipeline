@@ -236,7 +236,7 @@ def save_transformed_data(
             # Save config hash for this stage (but not the data)
             print("   🔐 Saving configuration hash for reproducibility...")
             transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-            save_stage_hash(output_dir, "transformed", config, transformed_keys)
+            save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
             
             print("   ✅ Configuration saved (combined data skipped for data leakage prevention)")
             
@@ -268,7 +268,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
         
         print("   ✅ Successfully saved train/test split transformed features!")
         
@@ -300,7 +300,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
         
         print("   ✅ Successfully saved within-subject split transformed features!")
         
@@ -330,7 +330,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-        save_stage_hash(output_dir, "transformed", config, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
         
         print("   ✅ Successfully saved all data together transformed features!")
     
@@ -469,7 +469,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     is_reusing_data: bool = False
     
     # Check if we can reuse existing processed subjects data
-    can_reuse_data, reason_for_reuse_data = check_stage_reuse_robust(output_dir, "processed_subjects", config, processed_subjects_keys, reuse_processed_subjects)
+    can_reuse_data, reason_for_reuse_data = check_stage_reuse_robust(output_dir, "processed_subjects", config_handler, processed_subjects_keys, reuse_processed_subjects)
     
     # Get output format to determine schema
     if use_config_handler:
@@ -493,7 +493,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     if can_reuse_data:
         print(f"✅ {reason_for_reuse_data}")
         try:
-            processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config)
+            processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config_handler)
             if show_intermediate_counts:
                 print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             else:
@@ -601,7 +601,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         else:
             print("   ✅ Group column found - will re-encode labels properly")
     
-    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config, show_intermediate_counts)
+    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config_handler, show_intermediate_counts)
     
     if show_intermediate_results:
         print(f"   Preview of processed subjects with labels:")

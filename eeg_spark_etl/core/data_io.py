@@ -4,6 +4,7 @@ import os
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, Dict, List, Tuple, Union, Optional
 
 # Import UnifiedConfigHandler for type hints
 try:
@@ -86,66 +87,6 @@ def check_mounted_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> 
     return len(inaccessible_paths) == 0
 
 
-def check_raw_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> bool:
-    print("DEPRECATED: check_raw_data is deprecated and will be removed in a future version")
-    reuse_expanded: str = config.get_data_input_config().get("reuse_expanded", "No")
-    save_expanded: str = config.get_data_input_config().get("save_expanded", "No")
-    output_dir: str = config.base_output_dir
-    
-    if verbose:
-        print("🔍 Checking raw data availability...")
-        print(f"   Reuse Expanded: {reuse_expanded}")
-        print(f"   Save Expanded: {save_expanded}")
-        print(f"   Output Directory: {output_dir}")
-        print("")
-    
-    return False
-
-
-def check_feature_extracted_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> bool:
-    output_dir: str = config.base_output_dir
-    
-    if verbose:
-        print("🔍 Checking feature extracted data availability...")
-        print(f"   Output Directory: {output_dir}")
-        print("   ⚠️  Feature extracted data check not implemented yet")
-        print("")
-    
-    return False
-
-
-def load_raw_data(config: 'UnifiedConfigHandler', spark: SparkSession, verbose: bool = True) -> DataFrame:
-    if verbose:
-        print("📥 Loading raw data...")
-        print(f"   Data Input Groups: {len(config.groups)} groups")
-        
-        for group_name, files in config.groups.items():
-            if isinstance(files, list):
-                print(f"     - {group_name}: {len(files)} files")
-                for i, file_path in enumerate(files, 1):
-                    print(f"       {i}. {file_path}")
-            else:
-                print(f"     - {group_name}: {files}")
-        
-        print("   ⚠️  Raw data loading not implemented yet - creating empty DataFrame")
-        print("")
-    
-    # Placeholder implementation - would load actual EEG data
-    return spark.createDataFrame([], "string")
-
-
-def save_features(df: DataFrame, config: 'UnifiedConfigHandler', verbose: bool = True) -> None:
-    output_dir: str = config.base_output_dir
-    
-    if verbose:
-        print("💾 Saving features...")
-        print(f"   Output Directory: {output_dir}")
-        print(f"   DataFrame Schema: {df.schema}")
-        print(f"   DataFrame Count: {df.count()}")
-        print("   ⚠️  Feature saving not implemented yet")
-        print("")
-    
-    # Placeholder implementation - would save actual data
 
 
 def hash_stage_config(config: 'UnifiedConfigHandler', keys: List[str]) -> str:
@@ -159,10 +100,15 @@ def hash_stage_config(config: 'UnifiedConfigHandler', keys: List[str]) -> str:
 def config_matches(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str]) -> bool:
     """Check if saved hash for a stage matches current config."""
     hash_file: Path = output_dir / stage / ".config_hash.txt"
+    print(f"🔍 Checking if config hash matches for {stage}...")
+    print(f"🔍 Hash file: {hash_file}")
     if not hash_file.exists():
+        print(f"✗ No config hash file found in {stage} directory")
         return False
     saved_hash: str = hash_file.read_text().strip()
     current_hash: str = hash_stage_config(config, keys)
+    print(f"🔍 Saved hash: {saved_hash}")
+    print(f"🔍 Current hash: {current_hash}")
     return saved_hash == current_hash
 
 
@@ -174,17 +120,23 @@ def save_stage_hash(output_dir: Path, stage: str, config: 'UnifiedConfigHandler'
     
     # Remove old config hash file if it exists
     hash_file: Path = stage_dir / ".config_hash.txt"
+    print(f"🔍 Hash file to save: {hash_file}")
     if hash_file.exists():
+        print(f"🔍 Removing old hash file: {hash_file}")
         hash_file.unlink()
     
     # Write new config hash
     hash_file.write_text(hash_val)
+    print(f"🔍 Writing new hash file: {hash_file}")
     print(f"💾 Saved config hash for {stage}: {hash_val[:8]}...")
 
 
 def check_stage_complete(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str]) -> Tuple[bool, str]:
     """
     Robust check for stage completion including _SUCCESS flag, config hash, and data files.
+    
+    This function now properly handles the actual data structures created by Spark,
+    including the snappy.parquet files with UUIDs.
     
     Args:
         output_dir: Base output directory
@@ -198,34 +150,44 @@ def check_stage_complete(output_dir: Path, stage: str, config: 'UnifiedConfigHan
         - reason: Human-readable reason for the result
     """
     stage_dir: Path = output_dir / stage
+    print(f"🔍 check_stage_complete {stage} Stage directory: {stage_dir}")
     
     # Check if stage directory exists
     if not stage_dir.exists():
+        print(f"🔍 Stage directory {stage} does not exist")
         return False, f"Stage directory {stage} does not exist"
     
     # Check for _SUCCESS flag
     success_flag: Path = stage_dir / "_SUCCESS"
+    print(f"🔍 check_stage_complete {stage} checking Success flag: {success_flag}")
     if not success_flag.exists():
+        print(f"🔍 check_stage_complete {stage} No _SUCCESS flag found in {stage} directory")
         return False, f"No _SUCCESS flag found in {stage} directory"
     
     # Check for config hash match
     hash_file: Path = stage_dir / ".config_hash.txt"
     if not hash_file.exists():
+        print(f"🔍 check_stage_complete {stage} No config hash file found in {stage} directory")
         return False, f"No config hash file found in {stage} directory"
     
     # Validate config hash
     try:
         saved_hash: str = hash_file.read_text().strip()
+        print(f"🔍 check_stage_complete {stage} Saved hash: {saved_hash}")
         # Use UnifiedConfigHandler for hash calculation
         current_hash: str = hash_stage_config(config, keys)
+        print(f"🔍 check_stage_complete {stage} Current hash: {current_hash}")
         if saved_hash != current_hash:
+            print(f"🔍 check_stage_complete {stage} Config hash mismatch - saved: {saved_hash[:8]}..., current: {current_hash[:8]}...")
             return False, f"Config hash mismatch in {stage} - saved: {saved_hash[:8]}..., current: {current_hash[:8]}..."
     except Exception as e:
+        print(f"🔍 check_stage_complete {stage} Error reading config hash: {e}")
         return False, f"Error reading config hash for {stage}: {e}"
     
-    # Check for parquet files
+    # Check for parquet files (including snappy.parquet files with UUIDs)
     parquet_files: List[Path] = list(stage_dir.glob("*.parquet"))
     if not parquet_files:
+        print(f"🔍 check_stage_complete {stage} No parquet files found in {stage} directory")
         return False, f"No parquet files found in {stage} directory"
     
     # All checks passed
@@ -237,6 +199,9 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: '
     Load data from a completed stage directory.
     Handles LPSO-specific directory structures for transformed stage.
     
+    This function now properly handles the actual data structures created by Spark,
+    including loading all parquet files in a directory (not just the first one).
+    
     Args:
         spark: SparkSession
         output_dir: Base output directory
@@ -247,22 +212,26 @@ def load_stage_data(spark: SparkSession, output_dir: Path, stage: str, config: '
         DataFrame loaded from the stage directory
     """
     stage_dir: Path = output_dir / stage
+    print(f"🔍 load_stage_data {stage} Stage directory: {stage_dir}")
     
     # Special handling for transformed stage with LPSO
     if stage == "transformed" and config is not None:
+        print(f"🔍 load_stage_data {stage} Loading transformed stage data")
         return _load_transformed_stage_data(spark, stage_dir, config)
     
-    # Standard loading for other stages
+    # Standard loading for other stages (e.g., processed_subjects)
     parquet_files: List[Path] = list(stage_dir.glob("*.parquet"))
-    
+    print(f"🔍 load_stage_data {stage} Parquet files: {parquet_files}")
     if not parquet_files:
+        print(f"🔍 load_stage_data {stage} No parquet files found in {stage} directory")
         raise FileNotFoundError(f"No parquet files found in {stage} directory")
     
-    # Load the first parquet file found
-    parquet_file: Path = parquet_files[0]
-    print(f"📥 Loading data from {stage}: {parquet_file}")
+    # Load all parquet files in the directory (Spark handles this efficiently)
+    print(f"📥 Loading data from {stage}: {len(parquet_files)} parquet files")
+    print(f"   Directory: {stage_dir}")
     
-    return spark.read.parquet(str(parquet_file))
+    # Use the directory path directly - Spark will read all parquet files
+    return spark.read.parquet(str(stage_dir))
 
 
 def _load_transformed_stage_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler') -> DataFrame:
@@ -334,25 +303,22 @@ def _load_lpso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         if not test_data_dir.exists():
             raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
         
-        # Load train data
+        # Check for train data
         train_parquet_files = list(train_data_dir.glob("*.parquet"))
         if not train_parquet_files:
             raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
         
-        # Load test data
+        # Check for test data
         test_parquet_files = list(test_data_dir.glob("*.parquet"))
         if not test_parquet_files:
             raise FileNotFoundError(f"No test parquet files found in: {test_data_dir}")
         
-        # Load train and test DataFrames
-        train_parquet_file = train_parquet_files[0]
-        test_parquet_file = test_parquet_files[0]
+        # Load train and test DataFrames (load all parquet files in each directory)
+        print(f"📥 Loading LPSO fold {fold_idx + 1} train data: {len(train_parquet_files)} files from {train_data_dir}")
+        print(f"📥 Loading LPSO fold {fold_idx + 1} test data: {len(test_parquet_files)} files from {test_data_dir}")
         
-        print(f"📥 Loading LPSO fold {fold_idx + 1} train data from: {train_parquet_file}")
-        print(f"📥 Loading LPSO fold {fold_idx + 1} test data from: {test_parquet_file}")
-        
-        train_df = spark.read.parquet(str(train_parquet_file))
-        test_df = spark.read.parquet(str(test_parquet_file))
+        train_df = spark.read.parquet(str(train_data_dir))
+        test_df = spark.read.parquet(str(test_data_dir))
         
         # Combine train and test for this fold
         fold_df = train_df.union(test_df)
@@ -408,21 +374,21 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
     if not test_data_dir.exists():
         raise FileNotFoundError(f"Test data directory not found: {test_data_dir}")
     
-    # Load train data
+    # Check for train data
     train_parquet_files = list(train_data_dir.glob("*.parquet"))
     if not train_parquet_files:
         raise FileNotFoundError(f"No train parquet files found in: {train_data_dir}")
     
-    # Load test data (may be empty for all_data_together strategy)
+    # Check for test data (may be empty for all_data_together strategy)
     test_parquet_files = list(test_data_dir.glob("*.parquet"))
     
     # Load train DataFrame (all parquet files)
-    print(f"📥 Loading train data from: {train_data_dir}")
+    print(f"📥 Loading train data: {len(train_parquet_files)} files from {train_data_dir}")
     train_df = spark.read.parquet(str(train_data_dir))
     
     # Load test DataFrame if it exists (all parquet files)
     if test_parquet_files:
-        print(f"📥 Loading test data from: {test_data_dir}")
+        print(f"📥 Loading test data: {len(test_parquet_files)} files from {test_data_dir}")
         test_df = spark.read.parquet(str(test_data_dir))
         # Combine train and test
         return train_df.union(test_df)
@@ -666,6 +632,159 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedCon
     return True, f"Standard transformed stage is complete ({total_files} parquet files in {strategy_name} - {len(train_parquet_files)} train, {len(test_parquet_files)} test)"
 
 
+def discover_available_stages(output_dir: Path, config: 'UnifiedConfigHandler') -> Dict[str, Dict[str, Any]]:
+    """
+    Discover all available stages and their data structures.
+    
+    This function provides a unified way for both PySpark and Ray to discover
+    what data is available and in what format.
+    
+    Args:
+        output_dir: Base output directory
+        config: UnifiedConfigHandler
+        
+    Returns:
+        Dictionary mapping stage names to their discovery information
+    """
+    available_stages = {}
+    
+    # Check processed_subjects stage
+    processed_subjects_dir = output_dir / "processed_subjects"
+    if processed_subjects_dir.exists():
+        success_flag = processed_subjects_dir / "_SUCCESS"
+        hash_file = processed_subjects_dir / ".config_hash.txt"
+        parquet_files = list(processed_subjects_dir.glob("*.parquet"))
+        
+        if success_flag.exists() and hash_file.exists() and parquet_files:
+            available_stages["processed_subjects"] = {
+                "stage": "processed_subjects",
+                "directory": str(processed_subjects_dir),
+                "parquet_files": len(parquet_files),
+                "has_success_flag": True,
+                "has_config_hash": True,
+                "split_type": "single_dataset",
+                "train_data_paths": [str(processed_subjects_dir)],
+                "test_data_paths": [str(processed_subjects_dir)]  # Same as train for processed_subjects
+            }
+    
+    # Check transformed stage
+    transformed_dir = output_dir / "transformed"
+    if transformed_dir.exists():
+        # Check for different transformed strategies
+        strategy = config.data_leakage_strategy
+        use_lpso = config.uses_lpso
+        
+        if use_lpso and "LPSO" in strategy:
+            # LPSO strategy - check for individual fold directories
+            lpso_folds = []
+            for item in transformed_dir.iterdir():
+                if item.is_dir() and '_sub-' in item.name and item.name.startswith('sub-'):
+                    train_data_dir = item / "train_data"
+                    test_data_dir = item / "test_data"
+                    
+                    if (train_data_dir.exists() and test_data_dir.exists() and
+                        (train_data_dir / "_SUCCESS").exists() and (test_data_dir / "_SUCCESS").exists()):
+                        
+                        train_parquet_files = list(train_data_dir.glob("*.parquet"))
+                        test_parquet_files = list(test_data_dir.glob("*.parquet"))
+                        
+                        if train_parquet_files and test_parquet_files:
+                            lpso_folds.append({
+                                "fold_name": item.name,
+                                "train_data_paths": [str(train_data_dir)],
+                                "test_data_paths": [str(test_data_dir)],
+                                "train_parquet_files": len(train_parquet_files),
+                                "test_parquet_files": len(test_parquet_files)
+                            })
+            
+            if lpso_folds:
+                available_stages["transformed"] = {
+                    "stage": "transformed",
+                    "directory": str(transformed_dir),
+                    "split_type": "lpso",
+                    "folds": lpso_folds,
+                    "total_folds": len(lpso_folds)
+                }
+        
+        else:
+            # Standard strategies
+            if '1 test/1 train split' in strategy:
+                expected_dir = transformed_dir / "train_test_split"
+            elif 'Within-subject' in strategy and 'train/test split' in strategy:
+                expected_dir = transformed_dir / "within_subject_split"
+            elif 'Transform all data together' in strategy:
+                expected_dir = transformed_dir / "all_data_together"
+            else:
+                expected_dir = transformed_dir
+            
+            if expected_dir.exists():
+                train_data_dir = expected_dir / "train_data"
+                test_data_dir = expected_dir / "test_data"
+                
+                # Special handling for "all data together" strategy
+                if 'Transform all data together' in strategy:
+                    # For all data together, only check train_data _SUCCESS flag
+                    # test_data directory may be empty and doesn't need _SUCCESS flag
+                    if (train_data_dir.exists() and (train_data_dir / "_SUCCESS").exists()):
+                        train_parquet_files = list(train_data_dir.glob("*.parquet"))
+                        test_parquet_files = list(test_data_dir.glob("*.parquet")) if test_data_dir.exists() else []
+                        
+                        if train_parquet_files:
+                            # For all data together, use train_data for both train and test
+                            actual_test_data_dir = test_data_dir if test_parquet_files else train_data_dir
+                            
+                            available_stages["transformed"] = {
+                                "stage": "transformed",
+                                "directory": str(transformed_dir),
+                                "split_type": "all_data_together",
+                                "strategy": strategy,
+                                "train_data_paths": [str(train_data_dir)],
+                                "test_data_paths": [str(actual_test_data_dir)],
+                                "train_parquet_files": len(train_parquet_files),
+                                "test_parquet_files": len(test_parquet_files)
+                            }
+                else:
+                    # For other strategies, check both train and test _SUCCESS flags
+                    if (train_data_dir.exists() and (train_data_dir / "_SUCCESS").exists() and
+                        test_data_dir.exists() and (test_data_dir / "_SUCCESS").exists()):
+                        
+                        train_parquet_files = list(train_data_dir.glob("*.parquet"))
+                        test_parquet_files = list(test_data_dir.glob("*.parquet"))
+                        
+                        if train_parquet_files and test_parquet_files:
+                            available_stages["transformed"] = {
+                                "stage": "transformed",
+                                "directory": str(transformed_dir),
+                                "split_type": "standard",
+                                "strategy": strategy,
+                                "train_data_paths": [str(train_data_dir)],
+                                "test_data_paths": [str(test_data_dir)],
+                                "train_parquet_files": len(train_parquet_files),
+                                "test_parquet_files": len(test_parquet_files)
+                            }
+    
+    return available_stages
+
+
+def get_preferred_stage(available_stages: Dict[str, Dict[str, Any]], prefer_transformed: bool = True) -> Optional[str]:
+    """
+    Get the preferred stage for data loading.
+    
+    Args:
+        available_stages: Dictionary from discover_available_stages()
+        prefer_transformed: Whether to prefer transformed stage over processed_subjects
+        
+    Returns:
+        Stage name to use, or None if no suitable stage found
+    """
+    if prefer_transformed and "transformed" in available_stages:
+        return "transformed"
+    elif "processed_subjects" in available_stages:
+        return "processed_subjects"
+    else:
+        return None
+
+
 """
 Developer notes: 
 one function for split_eeg_recording and one for load_stage_data_separate
@@ -735,9 +854,8 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
 #     """
 #     # Check data leakage prevention strategy
-#     data_leakage_config = config.get('data_leakage_prevention', {})
-#     strategy = data_leakage_config.get('strategy', 'Transform all data together')
-#     use_lpso = data_leakage_config.get('use_lpso', False)
+#     strategy = config.data_leakage_strategy
+#     use_lpso = config.uses_lpso
     
 #     if use_lpso and "LPSO (Leave-P-Subjects-Out)" in strategy:
 #         # LPSO strategy - load from individual fold directories
@@ -760,8 +878,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         Tuple of (combined_train_df, combined_test_df)
 #     """
 #     # Get LPSO configuration
-#     data_leakage_config = config.get('data_leakage_prevention', {})
-#     lpso_folds = data_leakage_config.get('lpso_folds', [])
+#     lpso_folds = config.lpso_folds or []
     
 #     if not lpso_folds:
 #         raise ValueError("No LPSO folds found in configuration")
@@ -852,8 +969,7 @@ At some point it may be used but may be useful in the future when we do spark ma
 #         Tuple of (train_df, test_df) - test_df may be None for all_data_together strategy
 #     """
 #     # Determine expected directory based on strategy
-#     data_leakage_config = config.get('data_leakage_prevention', {})
-#     strategy = data_leakage_config.get('strategy', 'Transform all data together')
+#     strategy = config.data_leakage_strategy
     
 #     if '1 test/1 train split' in strategy:
 #         expected_dir = transformed_dir / "train_test_split"

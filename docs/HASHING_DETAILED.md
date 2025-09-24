@@ -53,7 +53,7 @@ keys = ["data_input"]
 ```
 **Tracks**: Data input configuration (file paths, groups, etc.)
 
-### **Processed Features Stage** (`processed_features/`)
+### **Processed Subjects Stage** (`processed_subjects/`)
 ```python
 keys = ["preprocessing", "feature_extraction"]
 ```
@@ -77,7 +77,7 @@ data_input:
   groups:
     control: ["/data/control/*.edf"]
     patient: ["/data/patient/*.edf"]
-  reuse_processed_features: "Yes"
+  reuse_processed_subjects: "Yes"
 
 preprocessing:
   window_size: 2
@@ -123,7 +123,7 @@ hash_val = hashlib.sha256(serialized.encode()).hexdigest()
 
 The hash is saved to:
 ```
-data/eeg_analysis/processed_features/.config_hash.txt
+data/eeg_analysis/processed_subjects/.config_hash.txt
 ```
 
 Content:
@@ -171,7 +171,7 @@ feature_extraction:
 ```yaml
 # Original config
 project:
-  name: "eeg_analysis"  # Not tracked by processed_features stage
+  name: "eeg_analysis"  # Not tracked by processed_subjects stage
 
 # Changed config
 project:
@@ -186,7 +186,7 @@ project:
 data/project_name/
 ├── raw/
 │   └── .config_hash.txt          # Hash of data_input only
-├── processed_features/
+├── processed_subjects/
 │   └── .config_hash.txt          # Hash of preprocessing + feature_extraction
 ├── transformed/
 │   └── .config_hash.txt          # Hash of all relevant configs
@@ -215,15 +215,15 @@ data/project_name/
 ### **View Hash Contents**
 ```bash
 # Check what config was used
-cat data/project_name/processed_features/.config_hash.txt
+cat data/project_name/processed_subjects/.config_hash.txt
 # Output: 099eb00bf2dfe38a1a5578d1ecec11ce609fdfef3b179b3d253bd8a697374247
 ```
 
 ### **Compare Hashes**
 ```bash
 # Compare between projects
-diff data/project_v1/processed_features/.config_hash.txt \
-     data/project_v2/processed_features/.config_hash.txt
+diff data/project_v1/processed_subjects/.config_hash.txt \
+     data/project_v2/processed_subjects/.config_hash.txt
 ```
 
 ### **Manual Hash Generation**

@@ -18,10 +18,9 @@ This pipeline has been updated to be fully type-safe and compatible with mypy st
 - **Module naming conflict**: `io.py` → `data_io.py` (avoided conflict with Python's built-in `io` module)
 - **Import strategy**: Entry point uses absolute imports, tests use relative imports
 
-### 3. Added Missing Functions
-- Implemented `load_raw_data()` and `save_features()` in `data_io.py`
-- Added proper placeholder implementations
+### 3. Data I/O Functions
 - Implemented comprehensive data accessibility checking with `realpath` and file permissions
+- Removed legacy placeholder functions (`load_raw_data()`, `save_features()`) that were not implemented
 
 ### 4. Package Structure
 - Created `__init__.py` to make `src/` a proper Python package

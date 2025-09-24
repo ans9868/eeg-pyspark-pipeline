@@ -31,9 +31,7 @@ The system creates hash files in each stage directory:
 
 ```
 data/project_name/
-├── raw/
-│   └── .config_hash.txt          # Hash of data_input config
-├── processed_features/
+├── processed_subjects/
 │   └── .config_hash.txt          # Hash of preprocessing + feature_extraction
 ├── transformed/
 │   └── .config_hash.txt          # Hash of all relevant configs
@@ -56,8 +54,7 @@ Add these to your config to control reuse behavior:
 
 ```yaml
 data_input:
-  reuse_raw: "Yes"                    # Reuse raw data processing
-  reuse_processed_features: "Yes"      # Reuse processed features
+  reuse_processed_subjects: "Yes"      # Reuse processed features (bandpower, entropy etc.)
   reuse_transformed: "Yes"             # Reuse transformed output
   groups:
     control: ["/data/control/*.edf"]
@@ -94,8 +91,8 @@ if reuse_flag == "Yes":
 **Config unchanged** → Hash matches → Reuse existing output
 
 ```
-✅ Config matches for processed_features, reusing existing output
-🔄 Reusing existing processed features
+✅ Config matches for processed_subjects, reusing existing output
+🔄 Reusing existing processed subjects
 ```
 
 ### Scenario 2: Config Changed
@@ -103,8 +100,8 @@ if reuse_flag == "Yes":
 **Config changed** → Hash differs → Regenerate output
 
 ```
-⚠️  Config mismatch detected in processed_features. Re-generating...
-🔄 Processing features (config changed or no existing output)
+⚠️  Config mismatch detected in processed_subjects. Re-generating...
+🔄 Processing subjects (config changed or no existing output)
 ```
 
 ### Scenario 3: First Run
@@ -168,21 +165,21 @@ project:
 ### 2. **Enable Reuse for Development**
 ```yaml
 data_input:
-  reuse_processed_features: "Yes"  # Speed up development iterations
+  reuse_processed_subjects: "Yes"  # Speed up development iterations
 ```
 
 ### 3. **Disable Reuse for Production**
 ```yaml
 data_input:
-  reuse_processed_features: "No"   # Ensure fresh processing
+  reuse_processed_subjects: "No"   # Ensure fresh processing
 ```
 
 ### 4. **Monitor Hash Changes**
 Check hash files to understand what changed:
 ```bash
 # Compare hashes between runs
-diff data/project_v1/processed_features/.config_hash.txt \
-     data/project_v2/processed_features/.config_hash.txt
+diff data/project_v1/processed_subjects/.config_hash.txt \
+     data/project_v2/processed_subjects/.config_hash.txt
 ```
 
 ## Integration with Existing Pipeline
@@ -208,16 +205,15 @@ The config hash system integrates seamlessly:
 ✅ Output directory created: ./data/eeg_analysis_v1
 
 📁 Creating stage directories...
-   ✅ Created: ./data/eeg_analysis_v1/raw
-   ✅ Created: ./data/eeg_analysis_v1/processed_features
+   ✅ Created: ./data/eeg_analysis_v1/processed_subjects
    ✅ Created: ./data/eeg_analysis_v1/transformed
 
 📋 Config copied to output directory:
    Source: config.yaml
    Destination: ./data/eeg_analysis_v1/config_20241201_143022.yaml
 
-⚠️  Config mismatch detected in processed_features. Re-generating...
-🔄 Processing features (config changed or no existing output)
+⚠️  Config mismatch detected in processed_subjects. Re-generating...
+🔄 Processing subjects (config changed or no existing output)
 
 🚀 Building PySpark session...
 ✅ PySpark session created successfully!
