@@ -668,6 +668,31 @@ def _check_standard_transformed_reuse(transformed_dir: Path, config: 'UnifiedCon
 
 """
 Developer notes: 
+one function for split_eeg_recording and one for load_stage_data_separate
+"""
+
+# # This function splits an EEG recording into a number of splits based on the number of splits provided.
+# # Docs: https://mne.tools/stable/generated/mne.Epochs.html#mne.Epochs.save 
+# save(fname, split_size='2GB', fmt='single', overwrite=False, split_naming='neuromag', verbose=None)
+# could also make the original recording one big epoch then give specific split size the 1 large epoch
+# def split_eeg_recording(recording_path: str, output_path: str, number_of_splits: int) -> Bool:
+#     raw = mne.io.read_raw_eeglab(recording_path)
+#     splits = [point in raw.times for point in raw.times if point % (1/number_of_splits) == 0]
+#     epochs = raw.epochs(splits)
+#     try:    
+#         for epoch in epochs:
+#             epoch.save(output_path + f"/epoch_{i}.fif")
+#     except Exception as e:
+#         print(f"Error splitting recording: {e}")
+#         return False
+#     finally:
+#         del raw
+#         del epochs
+#         gc.collect()
+#    
+#     return True
+
+"""
 This is an AI proof of concept that may be useful for loading data from a completed stage directory.
 At some point it may be used but may be useful in the future when we do spark machine learning if the data is very large.
 """
