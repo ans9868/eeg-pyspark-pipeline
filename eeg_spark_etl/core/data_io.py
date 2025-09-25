@@ -401,7 +401,7 @@ def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, 
         return train_df
 
 
-def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str], reuse_flag: str) -> Tuple[bool, str]:
+def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfigHandler', keys: List[str] ) -> Tuple[bool, str]:
     """
     Robust check for stage reuse including _SUCCESS flag, config hash, and data files.
     Handles LPSO-specific directory structures for transformed stage.
@@ -411,16 +411,12 @@ def check_stage_reuse_robust(output_dir: Path, stage: str, config: 'UnifiedConfi
         stage: Stage name
         config: UnifiedConfigHandler
         keys: Config keys to check for hash matching
-        reuse_flag: Reuse flag from config ("Yes"/"No")
-        
     Returns:
         Tuple of (can_reuse, reason)
         - can_reuse: True if stage can be safely reused
         - reason: Human-readable reason for the result
     """
-    # Check if reuse is enabled
-    if reuse_flag != "Yes":
-        return False, f"Reuse not enabled for {stage} (flag: {reuse_flag})"
+
     
     # Special handling for transformed stage with LPSO
     if stage == "transformed":

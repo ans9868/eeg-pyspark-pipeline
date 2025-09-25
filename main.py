@@ -80,55 +80,6 @@ def create_output_directory(config_handler: UnifiedConfigHandler) -> str:
         raise
 
 
-def validate_lpso_config(config_handler: UnifiedConfigHandler) -> None:
-    """Validate the LPSO configuration to ensure it doens't leave out all subjects.
-
-    Parameters
-    ----------
-    config_handler : UnifiedConfigHandler
-        Configuration handler containing project settings
-
-    Returns
-    -------
-    None
-        _description_
-
-    Raises
-    ------
-    ValueError
-        If LPSO configuration would leave no training subjects
-    """
-    # Check if LPSO is enabled
-    if not config_handler.uses_lpso:
-        return  # Not LPSO, no validation needed
-
-    # Check if LPSO folds are configured
-    lpso_folds = config_handler.lpso_folds
-    if not lpso_folds:
-        return  # No folds configured, validation will happen later
-
-    # Get data input groups to calculate total subjects
-    groups = config_handler.groups
-
-    if not groups:
-        return  # No groups configured, validation will happen later
-
-    # Calculate total subjects
-    total_subjects = sum(len(paths) for paths in groups.values())
-
-    # Check each fold to ensure it doesn't leave out all subjects
-    for fold_idx, fold_subjects in enumerate(lpso_folds):
-        if len(fold_subjects) >= total_subjects:
-            raise ValueError(
-                f"❌ Invalid LPSO configuration detected in main.py validation! "
-                f"Fold {fold_idx + 1} leaves out {len(fold_subjects)} subjects >= {total_subjects} total subjects. "
-                f"This would leave no training subjects, preventing transformers from fitting. "
-                f"Please ensure at least one subject remains for training."
-            )
-
-    print(
-        f"✅ LPSO configuration validation passed: {len(lpso_folds)} folds, {total_subjects} total subjects"
-    )
 
 
 def copy_config_to_output(config_path: str, output_path: str) -> None:
@@ -215,22 +166,14 @@ def main() -> None:
         print(f"❌ Configuration validation failed: {e}")
         return
 
-    # 4. LPSO CONFIGURATION VALIDATION
-    try:
-        # Use config_handler for validation
-        validate_lpso_config(config_handler)
-    except ValueError as e:
-        print(f"❌ Configuration validation failed: {e}")
-        return
-
-    # 5. DATA ACCESSIBILITY CHECK
+    # 4. DATA ACCESSIBILITY CHECK
     if not check_mounted_data(config_handler):
         print(
             "Error: Some data paths are not accessible. Please check the configuration."
         )
         return
 
-    # 6. OUTPUT DIRECTORY SETUP
+    # 5. OUTPUT DIRECTORY SETUP
     print("\n🔄 Setting up output directory structure...")
 
     # Create output directory structure using config handler
@@ -248,7 +191,7 @@ def main() -> None:
     # Copy config file to output directory for record keeping
     copy_config_to_output(args.config, output_path)
 
-    # 7. DATA REUSE VALIDATION
+    # 6. DATA REUSE VALIDATION
     output_dir: Path = Path(output_path)
 
     # Check if transformed data already exists using robust checking
@@ -270,7 +213,7 @@ def main() -> None:
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
 
-    # 8. SPARK PROCESSING EXECUTION
+    # 7. SPARK PROCESSING EXECUTION
     print("\n🚀 Initializing Spark and processing subjects...")
 
     # Process subjects with spark - pass config_handler instead of raw config
@@ -280,7 +223,7 @@ def main() -> None:
 
     print(f"Processing result: {result}")
 
-    # 9. PIPELINE COMPLETION & CLEANUP
+    # 8. PIPELINE COMPLETION & CLEANUP
     spark_end_time: float = time.time()
 
     print(
