@@ -4,7 +4,6 @@ Clean Data I/O System for EEG Pipeline
 This module provides a clean, organized system for data reuse, validation, and loading
 across the EEG processing pipeline stages.
 
-Author: Adel Sahuc
 """
 
 from typing import Any, Dict, List, Tuple, Union, Optional
@@ -20,7 +19,6 @@ try:
 except ImportError:
     # Fallback for when config_handler is not available
     UnifiedConfigHandler = None
-
 
 # ========================================
 # CORE HASH SYSTEM
@@ -208,6 +206,7 @@ def _validate_transformed_stage(output_dir: Path, config: 'UnifiedConfigHandler'
     if use_lpso and "LPSO" in strategy:
         return _validate_lpso_transformed(transformed_dir, config)
     else:
+        # standard stransform is 1 test/1 train split , within subject split, or transform all data together
         return _validate_standard_transformed(transformed_dir, config, strategy)
 
 
@@ -402,7 +401,7 @@ def _load_transformed_data(spark: SparkSession, output_dir: Path, config: 'Unifi
     use_lpso = config.uses_lpso
     
     if use_lpso and "LPSO" in strategy:
-        return _load_lpso_transformed_data(spark, transformed_dir, config)
+        yield from _load_lpso_transformed_data(spark, transformed_dir, config)
     else:
         return _load_standard_transformed_data(spark, transformed_dir, config, strategy)
 
@@ -419,6 +418,7 @@ def _load_lpso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
     Returns:
         Combined DataFrame from all LPSO folds
     """
+    print(f"‼️‼️ loading lpso transformed data THISI IS AN EXPERIMENTAL FEATURE ‼️‼️")
     lpso_folds = config.lpso_folds or []
     if not lpso_folds:
         raise ValueError("No LPSO folds found in configuration")
@@ -455,22 +455,24 @@ def _load_lpso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
         
         train_df = spark.read.parquet(str(train_data_dir))
         test_df = spark.read.parquet(str(test_data_dir))
-        
+
+        yield train_df, test_df, fold_idx        
+
         # Combine train and test for this fold
-        fold_df = train_df.union(test_df)
-        all_dfs.append(fold_df)
+        # fold_df = train_df.union(test_df)
+        # all_dfs.append(fold_df)
     
-    # Combine all fold DataFrames
-    if len(all_dfs) == 1:
-        return all_dfs[0]
-    else:
-        print(f"🔄 Combining {len(all_dfs)} LPSO fold DataFrames...")
-        combined_df = all_dfs[0]
-        for fold_df in all_dfs[1:]:
-            combined_df = combined_df.union(fold_df)
+    # # Combine all fold DataFrames
+    # if len(all_dfs) == 1:
+    #     return all_dfs[0]
+    # else:
+    #     print(f"🔄 Combining {len(all_dfs)} LPSO fold DataFrames...")
+    #     combined_df = all_dfs[0]
+    #     for fold_df in all_dfs[1:]:
+    #         combined_df = combined_df.union(fold_df)
         
-        print(f"✅ Combined {len(all_dfs)} LPSO folds into single DataFrame")
-        return combined_df
+    #     print(f"✅ Combined {len(all_dfs)} LPSO folds into single DataFrame")
+    #     return combined_df
 
 
 def _load_standard_transformed_data(spark: SparkSession, transformed_dir: Path, config: 'UnifiedConfigHandler', strategy: str) -> DataFrame:
