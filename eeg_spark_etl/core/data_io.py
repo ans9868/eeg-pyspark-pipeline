@@ -88,7 +88,10 @@ def check_mounted_data(config: 'UnifiedConfigHandler', verbose: bool = True) -> 
 
 
 
-
+# ! Check if this is diong it correctly as I think we are saving and checking different parts of the config ... 
+# also we need to allow it to recieve parts of the raw config 
+# processed_subjects/.config_hash.txt = hash(config.subjects.get_json() + config.features_extracted.get_json())
+# transformed/.config_hash.txt = hash(config.subjects.get_json() + config.features_extracted.get_json() + config.feature_transformation.get_json())
 def hash_stage_config(config: 'UnifiedConfigHandler', keys: List[str]) -> str:
     """Create a consistent hash of selected config keys."""
     raw_config = config.get_raw_config()
