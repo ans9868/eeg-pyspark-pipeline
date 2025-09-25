@@ -236,7 +236,7 @@ def save_transformed_data(
             # Save config hash for this stage (but not the data)
             print("   🔐 Saving configuration hash for reproducibility...")
             transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-            save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
+            save_stage_hash(output_dir, "transformed", config_handler)
             
             print("   ✅ Configuration saved (combined data skipped for data leakage prevention)")
             
@@ -268,7 +268,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler)
         
         print("   ✅ Successfully saved train/test split transformed features!")
         
@@ -300,7 +300,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler)
         
         print("   ✅ Successfully saved within-subject split transformed features!")
         
@@ -330,7 +330,7 @@ def save_transformed_data(
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
         transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-        save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_dir, "transformed", config_handler)
         
         print("   ✅ Successfully saved all data together transformed features!")
     
@@ -642,7 +642,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
-        save_stage_hash(output_dir, "processed_subjects", config_handler, processed_subjects_keys)
+        save_stage_hash(output_dir, "processed_subjects", config_handler)
         
         print("   ✅ Successfully saved processed subjects!")
         
@@ -794,7 +794,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             # Save config hash for this stage
             print("   🔐 Saving configuration hash for reproducibility...")
             transformed_keys: List[str] = ["feature_transformation", "feature_extraction"]
-            save_stage_hash(output_dir, "transformed", config_handler, transformed_keys)
+            save_stage_hash(output_dir, "transformed", config_handler)
             
             # Set final_df to None since we don't have a combined DataFrame
             final_df = None

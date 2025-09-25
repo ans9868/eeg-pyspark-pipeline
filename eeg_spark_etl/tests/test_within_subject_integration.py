@@ -192,7 +192,7 @@ def test_within_subject_data_io_integration(spark: SparkSession):
         
         # Save config hash
         transformed_keys = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_path, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_path, "transformed", config_handler)
         
         # Verify directory structure
         assert within_subject_dir.exists(), "within_subject_split directory should exist"
@@ -263,7 +263,7 @@ def test_within_subject_data_reuse_integration(spark: SparkSession):
         
         # Save config hash
         transformed_keys = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_path, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_path, "transformed", config_handler)
         
         # Test data reuse check
         can_reuse, reason = check_stage_reuse_robust(
@@ -329,7 +329,7 @@ def test_within_subject_config_hash_integration(spark: SparkSession):
         
         # Save config hash
         transformed_keys = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_path, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_path, "transformed", config_handler)
         
         # Test with same config (should be reusable)
         can_reuse_same, reason_same = check_stage_reuse_robust(
@@ -403,7 +403,7 @@ def test_within_subject_directory_structure_validation(spark: SparkSession):
         
         # Save config hash
         transformed_keys = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
-        save_stage_hash(output_path, "transformed", config_handler, transformed_keys)
+        save_stage_hash(output_path, "transformed", config_handler)
         
         # Test directory structure validation
         can_reuse, reason = check_stage_reuse_robust(
