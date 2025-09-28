@@ -987,17 +987,30 @@ def save_transformed_data(
         train_data_path.mkdir(parents=True, exist_ok=True)
         test_data_path.mkdir(parents=True, exist_ok=True)
         
+        # Check if intra_test_train_split was performed (test_df exists and has data)
+        has_intra_split = transformed_test_df is not None and transformed_test_df.count() > 0
+        
         print(f"   📁 Saving all data together to: {all_data_save_path}")
         print(f"      📁 Train data: {train_data_path}")
-        print(f"      📁 Test data: {test_data_path} (empty for all_data_together)")
         
-        # For all_data_together, all data goes to train_data, test_data remains empty
+        if has_intra_split:
+            print(f"      📁 Test data: {test_data_path} (split after transformation)")
+            print("   ✅ Intra-test-train split detected - saving separate train and test data")
+        else:
+            print(f"      📁 Test data: {test_data_path} (empty - no split configured)")
+        
+        # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_all_data_together_train_features_parquet")
             safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features")
         
-        # test_data directory will be empty for all_data_together strategy
-        print("   ℹ️  Test data directory left empty for all_data_together strategy")
+        # Save test data if intra-split was performed
+        if has_intra_split:
+            transformed_test_df.rdd.setName("save_all_data_together_test_features_parquet")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "all data together test features")
+            print("   ✅ Successfully saved split test data")
+        else:
+            print("   ℹ️  Test data directory left empty (no intra-split configured)")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")

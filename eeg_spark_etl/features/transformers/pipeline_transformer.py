@@ -59,6 +59,9 @@ class TrainTestSplitManager:
         self.test_ratio = None # type: ignore
         self.split_seed = None # type: ignore
         self.split_method = None # type: ignore
+        
+        # Post-transformation split flag (for transform-all-together strategy)
+        self.post_transform_split = False
 
         # Use UnifiedConfigHandler
         self.use_config_handler = True # ! is this necessary?
@@ -71,11 +74,18 @@ class TrainTestSplitManager:
 
         print(f"🔍 SplitManager: Strategy = '{strategy}'")
         
-        # If no split strategy, all subjects are train (no test set)
+        # Check for Transform all data together strategy
         if 'Transform all data together' in strategy:
-            print("⚠️  WARNING: No train/test split configured - potential data leakage!")
-            print("   All subjects will be used for both training and testing")
-            print("   This means transformers will fit on the same data they transform")
+            # Check if optional intra_test_train_split is configured
+            dlp_config = self.config.get_data_leakage_prevention_config()
+            if 'intra_test_train_split' in dlp_config:
+                print("🎯 Transform all data together with optional intra-test-train split detected")
+                print("   Transformers will fit on all data, then split for evaluation")
+                self._parse_transform_all_together_config()
+            else:
+                print("⚠️  WARNING: No train/test split configured - potential data leakage!")
+                print("   All subjects will be used for both training and testing")
+                print("   This means transformers will fit on the same data they transform")
             return
         
         # Get all subjects from config
@@ -214,14 +224,32 @@ class TrainTestSplitManager:
         """Parse within-subject split configuration."""
         # Store within-subject split parameters for use during actual splitting
         self.within_subject_split = True
-        self.train_ratio = self.config.within_subject_train_ratio
-        self.test_ratio = self.config.within_subject_test_ratio
-        self.split_seed = self.config.within_subject_split_seed
-        self.split_method = self.config.within_subject_split_method
+        self.train_ratio = self.config.intra_test_train_split_train_ratio
+        self.test_ratio = (10.0*1.0 - 10.0*self.train_ratio)/10.0  # Calculate test ratio
+        self.split_seed = self.config.intra_test_train_split_seed
+        self.split_method = self.config.intra_test_train_split_method
         
-        print(f"📊 Within-subject split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
+        print(f"📊 Intra-test-train split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
         print(f"   Random seed: {self.split_seed}")
         print(f"   Split method: {self.split_method}")
+    
+    def _parse_transform_all_together_config(self):
+        """Parse transform-all-together configuration with post-transformation split."""
+        # Store split parameters but do NOT set within_subject_split = True
+        # This ensures transformers fit on ALL data, then we split after transformation
+        self.within_subject_split = False  # Key difference from within-subject strategy
+        self.train_ratio = self.config.intra_test_train_split_train_ratio
+        self.test_ratio = (10.0*1.0 - 10.0*self.train_ratio)/10.0  # Calculate test ratio
+        self.split_seed = self.config.intra_test_train_split_seed
+        self.split_method = self.config.intra_test_train_split_method
+        
+        # Set a flag to indicate we need post-transformation split
+        self.post_transform_split = True
+        
+        print(f"📊 Post-transformation split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
+        print(f"   Random seed: {self.split_seed}")
+        print(f"   Split method: {self.split_method}")
+        print(f"   🎯 Split will happen AFTER transformers fit on all data")
     
     def get_train_subjects(self) -> Set[str]:
         """Get set of train subject IDs."""
@@ -254,6 +282,11 @@ class TrainTestSplitManager:
         
         if self.within_subject_split:
             # Within-subject split: split each subject's data 80/20
+            return self._split_within_subjects(df)
+        
+        # Check if this is a post-transformation split (transform-all-together strategy)
+        if hasattr(self, 'post_transform_split') and self.post_transform_split:
+            print("🎯 Post-transformation split: splitting transformed data using intra_test_train_split parameters")
             return self._split_within_subjects(df)
         
         if not self.train_subjects and not self.test_subjects:
@@ -299,27 +332,110 @@ class TrainTestSplitManager:
     
     def _split_within_subjects(self, df: DataFrame) -> Tuple[DataFrame, DataFrame]:
         """
-        Split each subject's data according to train/test ratio.
+        Split each subject's data according to train/test ratio and split method.
         
-        This creates a random split within each subject, ensuring
-        that each subject contributes to both training and testing.
+        This creates a split within each subject using different methods:
+        - random: Random split within each subject
+        - start: First portion of each subject's epochs for training
+        - middle: Middle portion of each subject's epochs for training
+        - end: Last portion of each subject's epochs for training
         
         Args:
-            df: DataFrame with 'SubjectID' column
+            df: DataFrame with 'SubjectID' and 'EpochID' columns
             
         Returns:
             Tuple of (train_df, test_df)
         """
-        print("🎯 Performing within-subject train/test split...")
+        print(f"🎯 Performing intra-test-train split using '{self.split_method}' method...")
         
-        # Use DataFrame.randomSplit() for clean, efficient splitting
-        # weights: [train_ratio, test_ratio]
-        splits = df.randomSplit([self.train_ratio, self.test_ratio], seed=self.split_seed)
+        if self.split_method == "random":
+            # Use DataFrame.randomSplit() for clean, efficient random splitting
+            splits = df.randomSplit([self.train_ratio, self.test_ratio], seed=self.split_seed)
+            train_df = splits[0]
+            test_df = splits[1]
+        else:
+            # Use epochID-based splitting for start, middle, end methods
+            train_df, test_df = self._split_by_epoch_range(df)
         
-        train_df = splits[0]  # Index 0 = train
-        test_df = splits[1]   # Index 1 = test
+        print(f"📊 Intra-test-train split result: {train_df.count()} train samples, {test_df.count()} test samples")
         
-        print(f"📊 Within-subject split result: {train_df.count()} train samples, {test_df.count()} test samples")
+        return train_df, test_df
+    
+    def _split_by_epoch_range(self, df: DataFrame) -> Tuple[DataFrame, DataFrame]:
+        """
+        Split data by epoch ranges per subject.
+        
+        Uses EpochID to determine which epochs belong to train vs test
+        based on the split method (start, middle, end).
+        
+        Args:
+            df: DataFrame with 'SubjectID' and 'EpochID' columns
+            
+        Returns:
+            Tuple of (train_df, test_df)
+        """
+        from pyspark.sql.functions import col, max as spark_max, min as spark_min, floor, when
+        from pyspark.sql.window import Window
+        
+        print(f"   📊 Using epoch-based '{self.split_method}' split with {self.train_ratio:.1%} train ratio")
+        
+        # Get min and max epoch per subject
+        subject_epoch_stats = df.groupBy("SubjectID").agg(
+            spark_min("EpochID").alias("min_epoch"),
+            spark_max("EpochID").alias("max_epoch")
+        )
+        
+        # Join back to main dataframe to get epoch ranges per subject
+        df_with_ranges = df.join(subject_epoch_stats, on="SubjectID")
+        
+        # Calculate epoch thresholds based on split method
+        if self.split_method == "start":
+            # First train_ratio% of epochs for training
+            df_with_split = df_with_ranges.withColumn(
+                "epoch_threshold",
+                col("min_epoch") + floor((col("max_epoch") - col("min_epoch") + 1) * self.train_ratio)
+            ).withColumn(
+                "is_train",
+                col("EpochID") < col("epoch_threshold")
+            )
+            
+        elif self.split_method == "end":
+            # Last train_ratio% of epochs for training
+            df_with_split = df_with_ranges.withColumn(
+                "epoch_threshold", 
+                col("max_epoch") - floor((col("max_epoch") - col("min_epoch") + 1) * self.train_ratio) + 1
+            ).withColumn(
+                "is_train",
+                col("EpochID") >= col("epoch_threshold")
+            )
+            
+        elif self.split_method == "middle":
+            # Middle train_ratio% of epochs for training
+            df_with_split = df_with_ranges.withColumn(
+                "total_epochs", col("max_epoch") - col("min_epoch") + 1
+            ).withColumn(
+                "skip_epochs", floor(col("total_epochs") * (1.0 - self.train_ratio) / 2.0)
+            ).withColumn(
+                "train_start", col("min_epoch") + col("skip_epochs")
+            ).withColumn(
+                "train_end", col("max_epoch") - col("skip_epochs")
+            ).withColumn(
+                "is_train",
+                (col("EpochID") >= col("train_start")) & (col("EpochID") <= col("train_end"))
+            )
+        else:
+            raise ValueError(f"Unknown split method: {self.split_method}")
+        
+        # Split into train and test dataframes
+        train_df = df_with_split.filter(col("is_train") == True).drop(
+            "min_epoch", "max_epoch", "epoch_threshold", "is_train", 
+            "total_epochs", "skip_epochs", "train_start", "train_end"
+        )
+        
+        test_df = df_with_split.filter(col("is_train") == False).drop(
+            "min_epoch", "max_epoch", "epoch_threshold", "is_train",
+            "total_epochs", "skip_epochs", "train_start", "train_end"
+        )
         
         return train_df, test_df
     
@@ -843,18 +959,40 @@ class FeaturePipeline(BaseTransformer):
         Returns:
             Tuple of (transformed_train_df, transformed_test_df)
         """
-        # Split data into train and test if test_df not provided
-        if test_df is None:
-            train_df, test_df = self.split_manager.split_dataframe(train_df)
-        
-        print(f"📊 Data split: {train_df.count()} train samples, {test_df.count()} test samples")
-        
-        # Fit on train data only
-        self.fit(train_df)
-        
-        # Transform both train and test
-        transformed_train = self.transform(train_df)
-        transformed_test = self.transform(test_df)
+        # Handle different strategies
+        if hasattr(self.split_manager, 'post_transform_split') and self.split_manager.post_transform_split:
+            # Transform-all-together strategy: fit and transform on ALL data, then split
+            print("🎯 Transform-all-together strategy: fitting transformers on ALL data")
+            
+            # Use all data for fitting and transforming (no split yet)
+            all_data = train_df  # This contains all subjects' data
+            print(f"📊 Fitting transformers on {all_data.count()} total samples")
+            
+            # Fit on ALL data
+            self.fit(all_data)
+            
+            # Transform ALL data
+            transformed_all = self.transform(all_data)
+            
+            # NOW split the transformed data
+            print("🔄 Splitting transformed data into train/test sets...")
+            transformed_train, transformed_test = self.split_manager.split_dataframe(transformed_all)
+            
+            print(f"📊 Post-transformation split: {transformed_train.count()} train, {transformed_test.count()} test samples")
+            
+        else:
+            # Within-subject or other strategies: split first, then fit on train only
+            if test_df is None:
+                train_df, test_df = self.split_manager.split_dataframe(train_df)
+            
+            print(f"📊 Pre-transformation split: {train_df.count()} train, {test_df.count()} test samples")
+            
+            # Fit on train data only
+            self.fit(train_df)
+            
+            # Transform both train and test
+            transformed_train = self.transform(train_df)
+            transformed_test = self.transform(test_df)
         
         return transformed_train, transformed_test
     
