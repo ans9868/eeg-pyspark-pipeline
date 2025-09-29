@@ -239,7 +239,7 @@ class TrainTestSplitManager:
         # This ensures transformers fit on ALL data, then we split after transformation
         self.within_subject_split = False  # Key difference from within-subject strategy
         self.train_ratio = self.config.intra_test_train_split_train_ratio
-        self.test_ratio = (10.0*1.0 - 10.0*self.train_ratio)/10.0  # Calculate test ratio
+        self.test_ratio = self.config.intra_test_train_split_test_ratio
         self.split_seed = self.config.intra_test_train_split_seed
         self.split_method = self.config.intra_test_train_split_method
         
@@ -374,15 +374,15 @@ class TrainTestSplitManager:
         Returns:
             Tuple of (train_df, test_df)
         """
-        from pyspark.sql.functions import col, max as spark_max, min as spark_min, floor, when
+        from pyspark.sql.functions import col, max as spark_max, min as spark_min, floor, when, lit, round
         from pyspark.sql.window import Window
         
         print(f"   📊 Using epoch-based '{self.split_method}' split with {self.train_ratio:.1%} train ratio")
         
-        # Get min and max epoch per subject
+        # Get min and max epoch per subject (cast EpochID to int for proper numeric comparison)
         subject_epoch_stats = df.groupBy("SubjectID").agg(
-            spark_min("EpochID").alias("min_epoch"),
-            spark_max("EpochID").alias("max_epoch")
+            spark_min(col("EpochID").cast("int")).alias("min_epoch"),
+            spark_max(col("EpochID").cast("int")).alias("max_epoch")
         )
         
         # Join back to main dataframe to get epoch ranges per subject
@@ -393,20 +393,20 @@ class TrainTestSplitManager:
             # First train_ratio% of epochs for training
             df_with_split = df_with_ranges.withColumn(
                 "epoch_threshold",
-                col("min_epoch") + floor((col("max_epoch") - col("min_epoch") + 1) * self.train_ratio)
+                col("min_epoch") + floor((col("max_epoch") - col("min_epoch") + 1) * lit(self.train_ratio))
             ).withColumn(
                 "is_train",
-                col("EpochID") < col("epoch_threshold")
+                col("EpochID").cast("int") < col("epoch_threshold")
             )
             
         elif self.split_method == "end":
             # Last train_ratio% of epochs for training
             df_with_split = df_with_ranges.withColumn(
                 "epoch_threshold", 
-                col("max_epoch") - floor((col("max_epoch") - col("min_epoch") + 1) * self.train_ratio) + 1
+                col("max_epoch") - floor((col("max_epoch") - col("min_epoch") + 1) * lit(self.train_ratio)) + 1
             ).withColumn(
                 "is_train",
-                col("EpochID") >= col("epoch_threshold")
+                col("EpochID").cast("int") >= col("epoch_threshold")
             )
             
         elif self.split_method == "middle":
@@ -414,14 +414,14 @@ class TrainTestSplitManager:
             df_with_split = df_with_ranges.withColumn(
                 "total_epochs", col("max_epoch") - col("min_epoch") + 1
             ).withColumn(
-                "skip_epochs", floor(col("total_epochs") * (1.0 - self.train_ratio) / 2.0)
+                "skip_epochs", floor(round(col("total_epochs") * (1.0 - lit(self.train_ratio)) / 2.0, 10))
             ).withColumn(
                 "train_start", col("min_epoch") + col("skip_epochs")
             ).withColumn(
                 "train_end", col("max_epoch") - col("skip_epochs")
             ).withColumn(
                 "is_train",
-                (col("EpochID") >= col("train_start")) & (col("EpochID") <= col("train_end"))
+                (col("EpochID").cast("int") >= col("train_start")) & (col("EpochID").cast("int") <= col("train_end"))
             )
         else:
             raise ValueError(f"Unknown split method: {self.split_method}")

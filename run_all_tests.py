@@ -188,6 +188,8 @@ class TestRunner:
             ("test_data_leakage.py", "Data leakage prevention"),
             ("test_within_subject_split.py", "Within-subject split unit tests"),
             ("test_within_subject_integration.py", "Within-subject split integration tests"),
+            ("test_unified_split_unit.py", "Unified intra-test-train split unit tests"),
+            ("test_unified_intra_split_integration.py", "Unified intra-test-train split integration tests"),
         ]
         
         results = []
@@ -245,6 +247,23 @@ class TestRunner:
         else:
             print("📝 No configuration integration tests found")
 
+        return results
+
+    def run_unified_split_tests(self) -> List[bool]:
+        """Run unified intra-test-train split tests."""
+        self.print_section("Unified Intra-Test-Train Split Tests")
+        
+        unified_split_tests = [
+            ("test_unified_split_unit.py", "Unified split unit tests (split methods, edge cases)"),
+            ("test_unified_intra_split_integration.py", "Unified split integration tests (end-to-end pipeline)"),
+            ("run_unified_split_tests.py", "Unified split test runner (comprehensive validation)"),
+        ]
+        
+        results = []
+        for test_file, description in unified_split_tests:
+            test_path = self.etl_tests_dir / test_file
+            results.append(self.run_single_test(test_path, description))
+            
         return results
 
     def _run_integration_test(self, test_file: Path) -> bool:
@@ -331,7 +350,9 @@ class TestRunner:
             'test_dummy_split_functionality.py',
             'test_data_leakage.py',
             'test_within_subject_split.py',
-            'test_within_subject_integration.py'
+            'test_within_subject_integration.py',
+            'test_unified_split_unit.py',
+            'test_unified_intra_split_integration.py'
         ]
         
         if test_name in unit_tests:
@@ -450,6 +471,9 @@ class TestRunner:
         if self.suite in ['all', 'integration']:
             all_results.extend(self.run_config_integration_tests())
         
+        if self.suite in ['all', 'unified_split']:
+            all_results.extend(self.run_unified_split_tests())
+        
         total_duration = time.time() - start_time
         
         # Print summary
@@ -511,6 +535,7 @@ Examples:
     python3 run_all_tests.py --test-pattern "transformer|split"  # Run transformer and split tests
     python3 run_all_tests.py --suite transformers  # Run only transformer tests
     python3 run_all_tests.py --suite unit        # Run only unit tests
+    python3 run_all_tests.py --suite unified_split  # Run unified intra-test-train split tests
     python3 run_all_tests.py --test-file tests/test_transformers.py  # Run specific test file
     python3 run_all_tests.py --live              # Show live test output
         """
@@ -531,7 +556,7 @@ Examples:
     # Container script compatibility arguments
     parser.add_argument(
         "--suite", "-s",
-        choices=['unit', 'integration', 'spark', 'transformers', 'data_io', 'slow', 'all'],
+        choices=['unit', 'integration', 'spark', 'transformers', 'data_io', 'slow', 'unified_split', 'all'],
         default='all',
         help="Test suite to run (default: all)"
     )
