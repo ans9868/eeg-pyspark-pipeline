@@ -10,7 +10,7 @@ import yaml
 import os
 from pathlib import Path
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 
 # Add the eeg_spark_etl package to the path
@@ -26,7 +26,7 @@ def create_test_data(spark: SparkSession):
     # Create schema with DenseVector features
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])

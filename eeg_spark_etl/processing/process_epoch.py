@@ -127,7 +127,7 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                     # Create Row for this feature
                     band_feature_row: Row = Row(
                         SubjectID=subject_id,
-                        EpochID=str(epoch_id),
+                        EpochID=epoch_id,
                         Group=group,
                         Electrode=channel_name,
                         WaveBand=band_name,
@@ -154,7 +154,7 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                 # Create Row for this feature
                 channel_feature_row: Row = Row(
                     SubjectID=subject_id,
-                    EpochID=str(epoch_id),
+                    EpochID=epoch_id,
                     Group=group,
                     Electrode=channel_name,
                     WaveBand="all_bands", # this is a placeholder, not used for this feature
@@ -219,7 +219,7 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
     # Create Row with DenseVector
     feature_row: Row = Row(
         SubjectID=subject_id,
-        EpochID=str(epoch_id),
+        EpochID=epoch_id,
         Group=group,
         features=features_vector
     )

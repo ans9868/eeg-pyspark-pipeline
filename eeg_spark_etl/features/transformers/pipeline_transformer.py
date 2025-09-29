@@ -379,10 +379,10 @@ class TrainTestSplitManager:
         
         print(f"   📊 Using epoch-based '{self.split_method}' split with {self.train_ratio:.1%} train ratio")
         
-        # Get min and max epoch per subject (cast EpochID to int for proper numeric comparison)
+        # Get min and max epoch per subject (EpochID is now IntegerType)
         subject_epoch_stats = df.groupBy("SubjectID").agg(
-            spark_min(col("EpochID").cast("int")).alias("min_epoch"),
-            spark_max(col("EpochID").cast("int")).alias("max_epoch")
+            spark_min(col("EpochID")).alias("min_epoch"),
+            spark_max(col("EpochID")).alias("max_epoch")
         )
         
         # Join back to main dataframe to get epoch ranges per subject
@@ -396,7 +396,7 @@ class TrainTestSplitManager:
                 col("min_epoch") + floor((col("max_epoch") - col("min_epoch") + 1) * lit(self.train_ratio))
             ).withColumn(
                 "is_train",
-                col("EpochID").cast("int") < col("epoch_threshold")
+                col("EpochID") < col("epoch_threshold")
             )
             
         elif self.split_method == "end":
@@ -406,7 +406,7 @@ class TrainTestSplitManager:
                 col("max_epoch") - floor((col("max_epoch") - col("min_epoch") + 1) * lit(self.train_ratio)) + 1
             ).withColumn(
                 "is_train",
-                col("EpochID").cast("int") >= col("epoch_threshold")
+                col("EpochID") >= col("epoch_threshold")
             )
             
         elif self.split_method == "middle":
@@ -421,7 +421,7 @@ class TrainTestSplitManager:
                 "train_end", col("max_epoch") - col("skip_epochs")
             ).withColumn(
                 "is_train",
-                (col("EpochID").cast("int") >= col("train_start")) & (col("EpochID").cast("int") <= col("train_end"))
+                (col("EpochID") >= col("train_start")) & (col("EpochID") <= col("train_end"))
             )
         else:
             raise ValueError(f"Unknown split method: {self.split_method}")

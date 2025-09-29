@@ -45,14 +45,15 @@ def create_test_data(spark: SparkSession, num_subjects: int = 4, epochs_per_subj
         label = "cntrl" if sub_idx % 2 == 0 else "alz"
         
         for epoch_idx in range(1, epochs_per_subject + 1):
-            epoch_id = str(epoch_idx)  # Use numeric EpochID for epoch-based splitting
-            # Create features that are distinguishable by subject and label
+            epoch_id = epoch_idx  # Use numeric EpochID for epoch-based splitting
+            # Create features with high variability to ensure different transformation results
+            # Add random-like patterns that will be different when transformers fit on different subsets
             features = Vectors.dense([
-                float(sub_idx) + 0.1 * epoch_idx,
-                float(sub_idx) * 2 + 0.2 * epoch_idx,
-                float(sub_idx) * 3 + 0.3 * epoch_idx,
-                float(sub_idx) * 4 + 0.4 * epoch_idx,
-                float(sub_idx) * 5 + 0.5 * epoch_idx,
+                float(sub_idx) * 10 + epoch_idx * 2 + (sub_idx * epoch_idx) * 0.5,
+                float(sub_idx) * 20 + epoch_idx * 3 + (sub_idx * epoch_idx) * 0.7,
+                float(sub_idx) * 30 + epoch_idx * 4 + (sub_idx * epoch_idx) * 0.9,
+                float(sub_idx) * 40 + epoch_idx * 5 + (sub_idx * epoch_idx) * 1.1,
+                float(sub_idx) * 50 + epoch_idx * 6 + (sub_idx * epoch_idx) * 1.3,
             ])
             
             data.append({

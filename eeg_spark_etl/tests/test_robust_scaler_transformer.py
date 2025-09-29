@@ -18,7 +18,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from config_handler import UnifiedConfigHandler
 
@@ -29,21 +29,21 @@ def create_test_data(spark):
     """Create test data with some outliers to test robust scaling."""
     # Create data with outliers to demonstrate robust scaling benefits
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Outlier in last feature
-        ("sub-001", "1", "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
-        ("sub-001", "2", "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
-        ("sub-001", "3", "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
-        ("sub-001", "4", "alz", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
-        ("sub-002", "0", "alz", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
-        ("sub-002", "1", "alz", Vectors.dense([4.0, 5.0, 6.0, 6.5])),
-        ("sub-002", "2", "alz", Vectors.dense([4.5, 5.5, 6.5, 7.0])),
-        ("sub-002", "3", "alz", Vectors.dense([5.0, 6.0, 7.0, 7.5])),
-        ("sub-002", "4", "alz", Vectors.dense([5.5, 6.5, 7.5, 8.0])),
+        ("sub-001", 0, "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Outlier in last feature
+        ("sub-001", 1, "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
+        ("sub-001", 2, "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
+        ("sub-001", 3, "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
+        ("sub-001", 4, "alz", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
+        ("sub-002", 0, "alz", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
+        ("sub-002", 1, "alz", Vectors.dense([4.0, 5.0, 6.0, 6.5])),
+        ("sub-002", 2, "alz", Vectors.dense([4.5, 5.5, 6.5, 7.0])),
+        ("sub-002", 3, "alz", Vectors.dense([5.0, 6.0, 7.0, 7.5])),
+        ("sub-002", 4, "alz", Vectors.dense([5.5, 6.5, 7.5, 8.0])),
     ]
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])
@@ -221,17 +221,17 @@ def test_robust_scaler_train_test_split():
     
     # Create test data with multiple subjects
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Train subject
-        ("sub-001", "1", "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
-        ("sub-002", "0", "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),  # Train subject
-        ("sub-002", "1", "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
+        ("sub-001", 0, "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Train subject
+        ("sub-001", 1, "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
+        ("sub-002", 0, "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),  # Train subject
+        ("sub-002", 1, "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
         ("sub-003", "0", "alz", Vectors.dense([3.0, 4.0, 5.0, 5.5])),  # Test subject
         ("sub-003", "1", "alz", Vectors.dense([3.5, 4.5, 5.5, 6.0])),  # Test subject
     ]
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])

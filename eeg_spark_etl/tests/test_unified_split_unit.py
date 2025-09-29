@@ -16,7 +16,7 @@ import yaml
 import os
 from pathlib import Path
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from pyspark.sql.functions import col
 
@@ -31,7 +31,7 @@ def create_test_dataframe(spark: SparkSession, num_subjects: int = 3, epochs_per
     """Create a test DataFrame with SubjectID and EpochID columns."""
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])
@@ -42,7 +42,7 @@ def create_test_dataframe(spark: SparkSession, num_subjects: int = 3, epochs_per
         label = "cntrl" if sub_idx % 2 == 0 else "alz"
         
         for epoch_idx in range(1, epochs_per_subject + 1):
-            epoch_id = str(epoch_idx)  # Use numeric EpochID for epoch-based splitting
+            epoch_id = epoch_idx  # Use numeric EpochID for epoch-based splitting
             features = Vectors.dense([
                 float(sub_idx) + 0.1 * epoch_idx,
                 float(sub_idx) * 2 + 0.2 * epoch_idx,
@@ -309,7 +309,7 @@ def test_epoch_based_split_methods_detailed(spark: SparkSession):
     # Create a simple test DataFrame with 20 epochs (2 subjects, 10 epochs each)
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])
@@ -320,7 +320,7 @@ def test_epoch_based_split_methods_detailed(spark: SparkSession):
         label = "cntrl" if sub_idx % 2 == 0 else "alz"
         
         for epoch_idx in range(1, 11):  # 10 epochs per subject
-            epoch_id = str(epoch_idx)
+            epoch_id = epoch_idx
             features = Vectors.dense([float(epoch_idx), float(epoch_idx) * 2, float(epoch_idx) * 3])
             
             data.append({
@@ -415,7 +415,7 @@ def test_epoch_based_split_methods_different_ratios(spark: SparkSession):
     # Create a simple test DataFrame with 20 epochs (2 subjects, 10 epochs each)
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])
@@ -426,7 +426,7 @@ def test_epoch_based_split_methods_different_ratios(spark: SparkSession):
         label = "cntrl" if sub_idx % 2 == 0 else "alz"
         
         for epoch_idx in range(1, 11):  # 10 epochs per subject
-            epoch_id = str(epoch_idx)
+            epoch_id = epoch_idx
             features = Vectors.dense([float(epoch_idx), float(epoch_idx) * 2, float(epoch_idx) * 3])
             
             data.append({

@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType
+from pyspark.sql.types import StructType, StructField, StringType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from pyspark.sql import Row
 
@@ -82,7 +82,7 @@ def test_log1p_transformer():
         print("📊 Creating test data with band-power-like features...")
         schema = StructType([
             StructField("SubjectID", StringType(), False),
-            StructField("EpochID", StringType(), False),
+            StructField("EpochID", IntegerType(), False),
             StructField("Group", StringType(), True),
             StructField("features", VectorUDT(), False)
         ])

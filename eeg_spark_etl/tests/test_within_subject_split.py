@@ -15,7 +15,7 @@ import yaml
 import os
 from pathlib import Path
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 
 # Add the eeg_spark_etl package to the path
@@ -29,7 +29,7 @@ def create_large_test_data(spark: SparkSession, num_subjects: int = 10, epochs_p
     """Create larger test DataFrame with multiple subjects and epochs."""
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])

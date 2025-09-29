@@ -17,7 +17,7 @@ import os
 import shutil
 from pathlib import Path
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 
 # Add the eeg_spark_etl package to the path
@@ -32,7 +32,7 @@ def create_integration_test_data(spark: SparkSession):
     """Create test DataFrame for integration testing."""
     schema = StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False),
+        StructField("EpochID", IntegerType(), False),
         StructField("label", StringType(), False),
         StructField("features", VectorUDT(), False),
     ])

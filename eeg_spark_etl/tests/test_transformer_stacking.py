@@ -16,7 +16,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from config_handler import UnifiedConfigHandler
 
@@ -26,17 +26,17 @@ from eeg_spark_etl.features.transformers import FeaturePipeline
 def create_test_data(spark):
     """Create test data for stacking tests."""
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Outlier in last feature
-        ("sub-001", "1", "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
-        ("sub-001", "2", "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
-        ("sub-002", "0", "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
-        ("sub-002", "1", "alz", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
-        ("sub-002", "2", "alz", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
+        ("sub-001", 0, "alz", Vectors.dense([1.0, 2.0, 3.0, 100.0])),  # Outlier in last feature
+        ("sub-001", 1, "alz", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
+        ("sub-001", 2, "alz", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
+        ("sub-002", 0, "alz", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
+        ("sub-002", 1, "alz", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
+        ("sub-002", 2, "alz", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
     ]
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])
@@ -346,12 +346,12 @@ def test_stacking_with_train_test_split():
     
     # Create test data with more subjects for better split testing
     data = [
-        ("sub-001", "0", "control", Vectors.dense([1.0, 2.0, 3.0, 3.5])),  # Consistent with other values
-        ("sub-001", "1", "control", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
-        ("sub-001", "2", "control", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
-        ("sub-002", "0", "control", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
-        ("sub-002", "1", "control", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
-        ("sub-002", "2", "control", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
+        ("sub-001", 0, "control", Vectors.dense([1.0, 2.0, 3.0, 3.5])),  # Consistent with other values
+        ("sub-001", 1, "control", Vectors.dense([1.5, 2.5, 3.5, 4.0])),
+        ("sub-001", 2, "control", Vectors.dense([2.0, 3.0, 4.0, 4.5])),
+        ("sub-002", 0, "control", Vectors.dense([2.5, 3.5, 4.5, 5.0])),
+        ("sub-002", 1, "control", Vectors.dense([3.0, 4.0, 5.0, 5.5])),
+        ("sub-002", 2, "control", Vectors.dense([3.5, 4.5, 5.5, 6.0])),
         ("sub-003", "0", "patient", Vectors.dense([4.0, 5.0, 6.0, 6.5])),
         ("sub-003", "1", "patient", Vectors.dense([4.5, 5.5, 6.5, 7.0])),
         ("sub-003", "2", "patient", Vectors.dense([5.0, 6.0, 7.0, 7.5])),
@@ -362,7 +362,7 @@ def test_stacking_with_train_test_split():
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])

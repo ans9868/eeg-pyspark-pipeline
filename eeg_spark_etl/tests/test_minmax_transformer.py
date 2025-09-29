@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from eeg_spark_etl.features.transformers import MinMaxTransformer
 from config_handler import UnifiedConfigHandler
@@ -41,17 +41,17 @@ def test_minmax_transformer():
     # Create sample data with DenseVector features (like other transformers)
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])
     
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([0.5, 0.3, 0.1, 1.0])),
-        ("sub-001", "1", "alz", Vectors.dense([0.6, 0.4, 0.2, 1.0])),
-        ("sub-001", "2", "alz", Vectors.dense([0.7, 0.5, 0.3, 1.0])),
-        ("sub-001", "3", "alz", Vectors.dense([0.8, 0.6, 0.4, 1.0])),
-        ("sub-001", "4", "alz", Vectors.dense([0.9, 0.7, 0.5, 1.0]))
+        ("sub-001", 0, "alz", Vectors.dense([0.5, 0.3, 0.1, 1.0])),
+        ("sub-001", 1, "alz", Vectors.dense([0.6, 0.4, 0.2, 1.0])),
+        ("sub-001", 2, "alz", Vectors.dense([0.7, 0.5, 0.3, 1.0])),
+        ("sub-001", 3, "alz", Vectors.dense([0.8, 0.6, 0.4, 1.0])),
+        ("sub-001", 4, "alz", Vectors.dense([0.9, 0.7, 0.5, 1.0]))
     ]
     
     df = spark.createDataFrame(data, schema)

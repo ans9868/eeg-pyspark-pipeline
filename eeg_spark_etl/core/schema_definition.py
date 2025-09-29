@@ -1,4 +1,4 @@
-from pyspark.sql.types import StructType, StructField, StringType, FloatType
+from pyspark.sql.types import StructType, StructField, StringType, FloatType, IntegerType
 from pyspark.ml.linalg import VectorUDT
 
 # Subject table schema, - not used but its good for reference -
@@ -23,7 +23,7 @@ def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = No
     if schema_type == "analysis":
         return StructType([
             StructField("SubjectID", StringType(), False),
-            StructField("EpochID", StringType(), False),
+            StructField("EpochID", IntegerType(), False),
             StructField("Group", StringType(), True),
             StructField("Electrode", StringType(), True),
             StructField("WaveBand", StringType(), True), # is waveband needed ? since we can use table_type
@@ -54,7 +54,7 @@ def generate_ml_schema(channel_names: List[str], config: 'UnifiedConfigHandler')
     # Schema with DenseVector for all features
     return StructType([
         StructField("SubjectID", StringType(), False),
-        StructField("EpochID", StringType(), False), 
+        StructField("EpochID", IntegerType(), False), 
         StructField("Group", StringType(), True),
         StructField("features", VectorUDT(), False)  # DenseVector containing all features
     ])

@@ -18,7 +18,7 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from config_handler import UnifiedConfigHandler
 
@@ -29,17 +29,17 @@ def create_test_data(spark):
     """Create test data for normalization testing."""
     # Create data with different magnitudes to test normalization
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([3.0, 4.0, 0.0])),  # L2 norm = 5.0
-        ("sub-001", "1", "alz", Vectors.dense([1.0, 1.0, 1.0])),  # L2 norm = sqrt(3)
-        ("sub-001", "2", "alz", Vectors.dense([10.0, 0.0, 0.0])), # L2 norm = 10.0
-        ("sub-002", "0", "alz", Vectors.dense([2.0, 2.0, 2.0])),  # L2 norm = sqrt(12)
-        ("sub-002", "1", "alz", Vectors.dense([0.5, 0.5, 0.5])),  # L2 norm = sqrt(0.75)
-        ("sub-002", "2", "alz", Vectors.dense([5.0, 12.0, 0.0])), # L2 norm = 13.0
+        ("sub-001", 0, "alz", Vectors.dense([3.0, 4.0, 0.0])),  # L2 norm = 5.0
+        ("sub-001", 1, "alz", Vectors.dense([1.0, 1.0, 1.0])),  # L2 norm = sqrt(3)
+        ("sub-001", 2, "alz", Vectors.dense([10.0, 0.0, 0.0])), # L2 norm = 10.0
+        ("sub-002", 0, "alz", Vectors.dense([2.0, 2.0, 2.0])),  # L2 norm = sqrt(12)
+        ("sub-002", 1, "alz", Vectors.dense([0.5, 0.5, 0.5])),  # L2 norm = sqrt(0.75)
+        ("sub-002", 2, "alz", Vectors.dense([5.0, 12.0, 0.0])), # L2 norm = 13.0
     ]
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])
@@ -318,17 +318,17 @@ def test_normalizer_train_test_split():
     
     # Create test data with multiple subjects
     data = [
-        ("sub-001", "0", "alz", Vectors.dense([3.0, 4.0, 0.0])),  # Train subject
-        ("sub-001", "1", "alz", Vectors.dense([1.0, 1.0, 1.0])),  # Train subject
-        ("sub-002", "0", "alz", Vectors.dense([2.0, 2.0, 2.0])),  # Train subject
-        ("sub-002", "1", "alz", Vectors.dense([0.5, 0.5, 0.5])),  # Train subject
+        ("sub-001", 0, "alz", Vectors.dense([3.0, 4.0, 0.0])),  # Train subject
+        ("sub-001", 1, "alz", Vectors.dense([1.0, 1.0, 1.0])),  # Train subject
+        ("sub-002", 0, "alz", Vectors.dense([2.0, 2.0, 2.0])),  # Train subject
+        ("sub-002", 1, "alz", Vectors.dense([0.5, 0.5, 0.5])),  # Train subject
         ("sub-003", "0", "alz", Vectors.dense([5.0, 12.0, 0.0])), # Test subject
         ("sub-003", "1", "alz", Vectors.dense([10.0, 0.0, 0.0])), # Test subject
     ]
     
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])

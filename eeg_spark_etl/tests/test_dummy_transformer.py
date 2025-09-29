@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from pyspark.sql import SparkSession
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+from pyspark.sql.types import StructType, StructField, StringType, DoubleType, IntegerType
 from pyspark.ml.linalg import Vectors, VectorUDT
 from eeg_spark_etl.features.transformers import FeaturePipeline
 from config_handler import UnifiedConfigHandler
@@ -54,18 +54,18 @@ def test_dummy_transformer():
     # Create sample data with DenseVector features for two subjects
     schema = StructType([
         StructField("SubjectID", StringType(), True),
-        StructField("EpochID", StringType(), True),
+        StructField("EpochID", IntegerType(), True),
         StructField("label", StringType(), True),
         StructField("features", VectorUDT(), True)
     ])
     
     data = [
         # Train subject (sub-001) - should get +1 applied
-        ("sub-001", "0", "alz", Vectors.dense([0.5, 0.3, 0.1])),
-        ("sub-001", "1", "alz", Vectors.dense([0.6, 0.4, 0.2])),
+        ("sub-001", 0, "alz", Vectors.dense([0.5, 0.3, 0.1])),
+        ("sub-001", 1, "alz", Vectors.dense([0.6, 0.4, 0.2])),
         # Test subject (sub-002) - should remain unchanged
-        ("sub-002", "0", "alz", Vectors.dense([1.0, 1.0, 1.0])),
-        ("sub-002", "1", "alz", Vectors.dense([2.0, 2.0, 2.0]))
+        ("sub-002", 0, "alz", Vectors.dense([1.0, 1.0, 1.0])),
+        ("sub-002", 1, "alz", Vectors.dense([2.0, 2.0, 2.0]))
     ]
     
     df = spark.createDataFrame(data, schema)
