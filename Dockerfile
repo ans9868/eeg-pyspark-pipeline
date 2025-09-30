@@ -1,5 +1,6 @@
 # Dockerfile for EEG PySpark pipeline
-FROM bitnami/spark:4.0.0
+# bitnami public images are depricated now so have to use the legacy might transition to something else
+FROM bitnamilegacy/spark:4.0.0
 
 WORKDIR /app
 
