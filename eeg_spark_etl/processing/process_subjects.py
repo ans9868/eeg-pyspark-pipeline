@@ -40,11 +40,16 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
     """
     print("🔄 Checking for group/label encoding requirements...")
     
+    # Get experiment type to determine label strategy
+    experiment_type = config.experiment_type
+    print(f"   🔬 Experiment type: {experiment_type}")
+    
     # Check which columns exist
     has_group = "Group" in df.columns
+    has_subject_id = "SubjectID" in df.columns
     has_label = "label" in df.columns
     
-    if has_label and not has_group:
+    if has_label:
         print("   ✅ Label column already exists, no Group column - returning DataFrame as-is")
         # Add debugging to check label distribution
         if show_intermediate_counts:
@@ -53,13 +58,13 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
             for row in label_counts.collect():
                 print(f"      Label {row['label']}: {row['count']} samples")
         return df
-    elif not has_group and not has_label:
-        print("   ❌ ERROR: Neither 'Group' nor 'label' column found in DataFrame")
-        print(f"   📋 Available columns: {df.columns}")
-        raise ValueError("DataFrame must contain either 'Group' column for encoding or 'label' column for ML training")
-    elif has_group and not has_label:
-        print("   🔄 Group column found, no label column - encoding groups to labels...")
+    elif config.experiment_type == "ML Classification":
+        if not has_group:
+            print("   ❌ ERROR: Neither 'Group' nor 'label' column found in DataFrame")
+            print(f"   📋 Available columns: {df.columns}")
+            raise ValueError("DataFrame must contain either 'Group' column for encoding or 'label' column for ML training")
         
+        print("   🔄 Group column found, no label column - encoding groups to labels...")
         # Create StringIndexer with alphabetical ascending order
         string_indexer = StringIndexer(
             inputCol="Group", 
@@ -90,12 +95,53 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
         
         df_with_labels = df_with_labels.drop("Group")
         return df_with_labels
+    
+    elif config.experiment_type == "ML Fingerprinting":
+        if not has_subject_id:
+            print("   ❌ ERROR: Neither 'SubjectID' nor 'label' column found in DataFrame")
+            print(f"   📋 Available columns: {df.columns}")
+            raise ValueError("DataFrame must contain either 'SubjectID' column for encoding or 'label' column for ML training")
+        
+        print("   🔄 SubjectID column found, no label column - encoding subjects to labels...")
+        # Create StringIndexer with alphabetical ascending order
+        string_indexer = StringIndexer(
+            inputCol="SubjectID", 
+            outputCol="label",
+            stringOrderType="alphabetAsc",  # Alphabetical ascending order
+            handleInvalid="error"  # Throw error for unseen subjects
+        )
+        
+        # Fit the indexer on the data
+        print("   🔧 Fitting StringIndexer on subject data...")
+        indexer_model = string_indexer.fit(df)
+        
+        # Transform the data to add labels
+        df_with_labels = indexer_model.transform(df)
+        
+        # Get the mapping for display
+        labels = indexer_model.labels
+        label_mapping = {subject_id: idx for idx, subject_id in enumerate(labels)}
+        
+        print(f"   ✅ Encoded {len(labels)} subjects to labels: {label_mapping}")
+        print(f"   📊 Subject label distribution:")
+        
+        # Show label distribution
+        if show_intermediate_counts:
+            label_counts = df_with_labels.groupBy("label", "SubjectID").count().orderBy("label")
+            for row in label_counts.collect():
+                print(f"      Label {row['label']} ({row['SubjectID']}): {row['count']} samples")
+        
+        # Don't drop SubjectID for fingerprinting (needed for analysis)
+        return df_with_labels
+    
     else:
-        # Both Group and label columns exist
-        print("   ❌ ERROR: Both 'Group' and 'label' columns found - this is ambiguous")
+        # Handle other experiment types or error cases
+        print(f"   ❌ ERROR: Unsupported experiment type: {config.experiment_type}")
         print(f"   📋 Available columns: {df.columns}")
-        raise ValueError("DataFrame contains both 'Group' and 'label' columns - this is ambiguous. Please ensure only one exists.")
+        raise ValueError(f"Unsupported experiment type: {config.experiment_type}. Supported types: ML Classification, ML Fingerprinting")
 
+
+     
 
 
 def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler' = None) -> Dict[str, str]:

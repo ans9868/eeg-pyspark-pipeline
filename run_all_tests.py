@@ -169,6 +169,7 @@ class TestRunner:
             ("test_robust_scaler_transformer.py", "Robust scaler transformer"),
             ("test_transformers.py", "General transformer functionality"),
             ("test_transformer_stacking.py", "Multiple transformer pipeline"),
+            ("test_fingerprinting_labels.py", "Fingerprinting vs Classification label encoding"),
         ]
         
         results = []
@@ -333,7 +334,8 @@ class TestRunner:
             'test_robust_scaler_transformer.py',
             'test_log1p_transformer.py',
             'test_standard_scaler_transformer.py',
-            'test_standard_scaler.py'
+            'test_standard_scaler.py',
+            'test_fingerprinting_labels.py'
         ]
         
         # Integration Tests - component interactions
