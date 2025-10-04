@@ -63,19 +63,16 @@ class DummyTransformer(BaseTransformer):
         Returns:
             Self for method chaining
         """
-        # Use split manager to ensure we're only fitting on train data
-        if self.split_manager is not None:
-            # Filter to only train subjects if split manager is available
-            from pyspark.sql.functions import col
-            train_subjects = self.split_manager.get_train_subjects()
-            if train_subjects:
-                train_df = train_df.filter(col("SubjectID").isin(list(train_subjects)))
-                print(f"🔧 DummyTransformer: Filtered to {train_df.count()} train samples for fitting")
-                print(f"🔧 DummyTransformer: Using {len(train_subjects)} train subjects from split manager")
-            else:
-                print("⚠️  DummyTransformer: No train subjects found in split manager")
+        print(f"🔍 DEBUG - DummyTransformer.fit() called with {train_df.count()} rows")
+        
+        # For dummy transformer, we just need to validate the data structure
+        # The actual train/test logic is handled in transform() using is_train column
+        from pyspark.sql.functions import col
+        if "is_train" in train_df.columns:
+            train_epochs = train_df.filter(col("is_train") == True).count()
+            print(f"🔧 DummyTransformer: Fitting on {train_epochs} train epochs - DEBUG")
         else:
-            print("⚠️  DummyTransformer: No split manager available - fitting on all data")
+            print("⚠️  DummyTransformer: No is_train column found - fitting on all data")
         
         # Validate that we have the expected DenseVector schema
         if "features" not in train_df.columns:
@@ -96,6 +93,8 @@ class DummyTransformer(BaseTransformer):
         Returns:
             Transformed DataFrame with modified DenseVector
         """
+        print(f"🔍 DEBUG - DummyTransformer.transform() called with {df.count()} rows")
+        
         if not self.is_fitted:
             raise ValueError("Transformer must be fitted before calling transform()")
         
@@ -114,35 +113,29 @@ class DummyTransformer(BaseTransformer):
                 return Vectors.dense(modified_array)
             return vector
         
-        # Apply transformation based on split manager availability
-        if self.split_manager is not None:
-            train_subjects = self.split_manager.get_train_subjects()
-            if train_subjects:
-                # Apply transformation only to train subjects, leave test subjects unchanged
-                transformed_df = df.withColumn(
-                    "features",
-                    when(col("SubjectID").isin(list(train_subjects)), 
-                         add_one_to_vector(col("features")))
-                    .otherwise(col("features"))  # Keep original vector for test subjects
-                )
-                
-                # Count how many subjects were transformed vs unchanged
-                train_count = transformed_df.filter(col("SubjectID").isin(list(train_subjects))).count()
-                test_count = transformed_df.filter(~col("SubjectID").isin(list(train_subjects))).count()
-            else:
-                # No train subjects defined - apply to all data (for "Transform all data together" strategy)
-                transformed_df = df.withColumn("features", add_one_to_vector(col("features")))
-                train_count = transformed_df.count()
-                test_count = 0
+        # Apply transformation based on is_train column
+        if "is_train" in df.columns:
+            # Use is_train column for epoch-level train/test identification
+            transformed_df = df.withColumn(
+                "features",
+                when(col("is_train") == True, add_one_to_vector(col("features")))
+                .otherwise(col("features"))  # Keep original vector for test epochs
+            )
+            
+            # Count how many epochs were transformed vs unchanged
+            train_count = transformed_df.filter(col("is_train") == True).count()
+            test_count = transformed_df.filter(col("is_train") == False).count()
         else:
-            # No split manager - apply to all data
+            # Fallback: No is_train column - apply to all data
+            print("⚠️  DummyTransformer: No is_train column found - applying +1 to all data")
             transformed_df = df.withColumn("features", add_one_to_vector(col("features")))
             train_count = transformed_df.count()
             test_count = 0
         
-        print(f"✅ DummyTransformer applied (+1) to DenseVector features")
-        print(f"   📊 Train subjects (with +1): {train_count} samples")
-        print(f"   📊 Test subjects (unchanged): {test_count} samples")
+        print(f"✅ DummyTransformer applied (+1) to DenseVector features - DEBUG")
+        print(f"   📊 Train epochs (with +1): {train_count} samples - DEBUG")
+        print(f"   📊 Test epochs (unchanged): {test_count} samples - DEBUG")
+        print(f"🔍 DEBUG - DummyTransformer.transform() returning {transformed_df.count()} rows")
         
         return transformed_df
     

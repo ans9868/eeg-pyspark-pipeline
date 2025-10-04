@@ -855,7 +855,7 @@ def save_transformed_data(
             print("   🔄 Converting DenseVector to array for Ray compatibility...")
             df = df.withColumn(
                 "features_array", vector_to_array(col("features"))
-            ).select("SubjectID", "EpochID", "label", "features_array")
+            ).select("SubjectID", "EpochID", "Group", "label", "features_array")
             print("   ✅ Added features_array column for Ray compatibility")
         return df
     

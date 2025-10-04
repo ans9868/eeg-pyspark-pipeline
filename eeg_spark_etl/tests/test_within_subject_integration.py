@@ -44,7 +44,7 @@ def create_integration_test_data(spark: SparkSession):
         label = "control" if sub_idx % 2 == 0 else "patient"
         
         for epoch_idx in range(1, 21):  # 20 epochs per subject
-            epoch_id = f"epoch-{epoch_idx:03d}"
+            epoch_id = epoch_idx  # Use integer EpochID for time-based splitting
             features = Vectors.dense([
                 float(sub_idx) + 0.1 * epoch_idx,
                 float(sub_idx) * 2 + 0.2 * epoch_idx,

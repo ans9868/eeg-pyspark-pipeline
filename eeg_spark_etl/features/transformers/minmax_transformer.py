@@ -85,6 +85,8 @@ class MinMaxTransformer(BaseTransformer):
         Returns:
             Self for method chaining
         """
+        print(f"🔍 DEBUG - MinMaxTransformer.fit() called with {train_df.count()} rows")
+        
         # Use split manager to ensure we're only fitting on train data
         if self.split_manager is not None:
             # Filter to only train subjects if split manager is available
@@ -143,6 +145,8 @@ class MinMaxTransformer(BaseTransformer):
         Returns:
             Transformed DataFrame with 'features' column containing scaled DenseVector
         """
+        print(f"🔍 DEBUG - MinMaxTransformer.transform() called with {df.count()} rows")
+        
         if not self.is_fitted:
             raise ValueError("Transformer must be fitted before calling transform()")
         
@@ -157,7 +161,8 @@ class MinMaxTransformer(BaseTransformer):
         # Drop the original features column and rename scaled_features to features
         final_df = transformed_df.drop("features").withColumnRenamed("scaled_features", "features")
         
-        print(f"✅ MinMaxTransformer applied using PySpark ML MinMaxScaler (range {self.feature_range})")
+        print(f"✅ MinMaxTransformer applied using PySpark ML MinMaxScaler (range {self.feature_range}) - DEBUG")
+        print(f"🔍 DEBUG - MinMaxTransformer.transform() returning {final_df.count()} rows")
         
         return final_df
     

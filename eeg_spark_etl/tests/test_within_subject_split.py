@@ -40,7 +40,7 @@ def create_large_test_data(spark: SparkSession, num_subjects: int = 10, epochs_p
         label = "control" if sub_idx % 2 == 0 else "patient"
         
         for epoch_idx in range(1, epochs_per_subject + 1):
-            epoch_id = f"epoch-{epoch_idx:03d}"
+            epoch_id = epoch_idx  # Use integer EpochID for time-based splitting
             # Create features with some variation
             features = Vectors.dense([
                 float(sub_idx) + 0.1 * epoch_idx,
@@ -67,7 +67,7 @@ def create_test_config(within_subject_config: dict = None) -> str:
         },
         "data_leakage_prevention": {
             "strategy": "Within-subject (intra subject split) train/test split (80/20 per subject) - each subject contributes to both train and test",
-            "within_subject_split": {
+            "intra_test_train_split": {
                 "train_ratio": 0.8,
                 "test_ratio": 0.2,
                 "random_seed": 42,
@@ -82,7 +82,7 @@ def create_test_config(within_subject_config: dict = None) -> str:
     
     # Override with custom config if provided
     if within_subject_config:
-        default_config["data_leakage_prevention"]["within_subject_split"].update(within_subject_config)
+       default_config["data_leakage_prevention"]["intra_test_train_split"].update(within_subject_config)
     
     # Create temporary config file
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yaml', delete=False) as temp_file:

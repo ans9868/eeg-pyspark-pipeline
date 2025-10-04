@@ -229,9 +229,11 @@ class TrainTestSplitManager:
         self.split_seed = self.config.intra_test_train_split_seed
         self.split_method = self.config.intra_test_train_split_method
         
-        print(f"📊 Intra-test-train split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
+        print(f"📊 Within-subject time split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
         print(f"   Random seed: {self.split_seed}")
         print(f"   Split method: {self.split_method}")
+        print(f"   🎯 Split will happen BEFORE transformers fit")
+        print(f"   🎯 Transformers will see ONLY train time periods during fitting")
     
     def _parse_transform_all_together_config(self):
         """Parse transform-all-together configuration with post-transformation split."""
@@ -246,10 +248,11 @@ class TrainTestSplitManager:
         # Set a flag to indicate we need post-transformation split
         self.post_transform_split = True
         
-        print(f"📊 Post-transformation split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
+        print(f"📊 Post-transformation time split: {self.train_ratio:.1%} train, {self.test_ratio:.1%} test per subject")
         print(f"   Random seed: {self.split_seed}")
         print(f"   Split method: {self.split_method}")
         print(f"   🎯 Split will happen AFTER transformers fit on all data")
+        print(f"   🎯 Transformers will see ALL time periods during fitting")
     
     def get_train_subjects(self) -> Set[str]:
         """Get set of train subject IDs."""
@@ -281,12 +284,13 @@ class TrainTestSplitManager:
         print(f"🔍 SplitManager: DataFrame columns: {df.columns}")
         
         if self.within_subject_split:
-            # Within-subject split: split each subject's data 80/20
+            # Within-subject split: split each subject's data by time (EpochID)
+            print("🎯 Within-subject time split: splitting each subject's data by EpochID")
             return self._split_within_subjects(df)
         
         # Check if this is a post-transformation split (transform-all-together strategy)
         if hasattr(self, 'post_transform_split') and self.post_transform_split:
-            print("🎯 Post-transformation split: splitting transformed data using intra_test_train_split parameters")
+            print("🎯 Post-transformation time split: splitting transformed data by EpochID")
             return self._split_within_subjects(df)
         
         if not self.train_subjects and not self.test_subjects:
@@ -346,18 +350,16 @@ class TrainTestSplitManager:
         Returns:
             Tuple of (train_df, test_df)
         """
-        print(f"🎯 Performing intra-test-train split using '{self.split_method}' method...")
+        print(f"🎯 Performing time-based split using '{self.split_method}' method on EpochID...")
         
         if self.split_method == "random":
-            # Use DataFrame.randomSplit() for clean, efficient random splitting
-            splits = df.randomSplit([self.train_ratio, self.test_ratio], seed=self.split_seed)
-            train_df = splits[0]
-            test_df = splits[1]
+            # Use random split with is_train column for consistency
+            train_df, test_df = self._split_subjects_randomly(df)
         else:
             # Use epochID-based splitting for start, middle, end methods
             train_df, test_df = self._split_by_epoch_range(df)
         
-        print(f"📊 Intra-test-train split result: {train_df.count()} train samples, {test_df.count()} test samples")
+        # print(f"📊 Time-based split result: {train_df.count()} train samples, {test_df.count()} test samples")
         
         return train_df, test_df
     
@@ -377,7 +379,7 @@ class TrainTestSplitManager:
         from pyspark.sql.functions import col, max as spark_max, min as spark_min, floor, when, lit, round
         from pyspark.sql.window import Window
         
-        print(f"   📊 Using epoch-based '{self.split_method}' split with {self.train_ratio:.1%} train ratio")
+        print(f"   📊 Using time-based '{self.split_method}' split on EpochID with {self.train_ratio:.1%} train ratio")
         
         # Get min and max epoch per subject (EpochID is now IntegerType)
         subject_epoch_stats = df.groupBy("SubjectID").agg(
@@ -426,15 +428,62 @@ class TrainTestSplitManager:
         else:
             raise ValueError(f"Unknown split method: {self.split_method}")
         
-        # Split into train and test dataframes
+        # Split into train and test dataframes, keeping is_train column
         train_df = df_with_split.filter(col("is_train") == True).drop(
-            "min_epoch", "max_epoch", "epoch_threshold", "is_train", 
+            "min_epoch", "max_epoch", "epoch_threshold", 
             "total_epochs", "skip_epochs", "train_start", "train_end"
         )
         
         test_df = df_with_split.filter(col("is_train") == False).drop(
-            "min_epoch", "max_epoch", "epoch_threshold", "is_train",
+            "min_epoch", "max_epoch", "epoch_threshold",
             "total_epochs", "skip_epochs", "train_start", "train_end"
+        )
+        
+        return train_df, test_df
+    
+    def _split_subjects_randomly(self, df: DataFrame) -> Tuple[DataFrame, DataFrame]:
+        """
+        Split each subject's data randomly within-subject with is_train column.
+        
+        This ensures all subjects appear in both train and test data,
+        but their epochs are randomly assigned to train/test.
+        
+        Args:
+            df: DataFrame with 'SubjectID' and 'EpochID' columns
+            
+        Returns:
+            Tuple of (train_df, test_df) with is_train column
+        """
+        from pyspark.sql.functions import col, rand, when, lit, row_number
+        from pyspark.sql.window import Window
+        
+        print(f"   📊 Using random within-subject split with {self.train_ratio:.1%} train ratio")
+        
+        # For each subject, assign epochs to train/test based on train_ratio
+        # Use row_number() with random ordering to ensure consistent but random assignment
+        window = Window.partitionBy("SubjectID").orderBy(rand(seed=self.split_seed))
+        df_with_rank = df.withColumn("epoch_rank", row_number().over(window))
+        
+        # Get epoch count per subject
+        subject_epoch_counts = df.groupBy("SubjectID").count().alias("counts")
+        df_with_counts = df_with_rank.join(subject_epoch_counts, on="SubjectID")
+        
+        # Calculate how many epochs should be train per subject
+        df_with_split = df_with_counts.withColumn(
+            "train_epochs_per_subject",
+            (col("count") * lit(self.train_ratio)).cast("int")
+        ).withColumn(
+            "is_train",
+            col("epoch_rank") <= col("train_epochs_per_subject")
+        )
+        
+        # Split into train and test, keeping is_train column
+        train_df = df_with_split.filter(col("is_train") == True).drop(
+            "epoch_rank", "count", "train_epochs_per_subject"
+        )
+        
+        test_df = df_with_split.filter(col("is_train") == False).drop(
+            "epoch_rank", "count", "train_epochs_per_subject"
         )
         
         return train_df, test_df
@@ -961,12 +1010,12 @@ class FeaturePipeline(BaseTransformer):
         """
         # Handle different strategies
         if hasattr(self.split_manager, 'post_transform_split') and self.split_manager.post_transform_split:
-            # Transform-all-together strategy: fit and transform on ALL data, then split
+            # Transform-all-together strategy: fit on ALL data, then split by time (EpochID)
             print("🎯 Transform-all-together strategy: fitting transformers on ALL data")
             
             # Use all data for fitting and transforming (no split yet)
             all_data = train_df  # This contains all subjects' data
-            print(f"📊 Fitting transformers on {all_data.count()} total samples")
+            #print(f"📊 Fitting transformers on {all_data.count()} total samples")
             
             # Fit on ALL data
             self.fit(all_data)
@@ -974,18 +1023,20 @@ class FeaturePipeline(BaseTransformer):
             # Transform ALL data
             transformed_all = self.transform(all_data)
             
-            # NOW split the transformed data
-            print("🔄 Splitting transformed data into train/test sets...")
+            # NOW split the transformed data by time (EpochID)
+            print("🔄 Splitting transformed data by time (EpochID)...")
             transformed_train, transformed_test = self.split_manager.split_dataframe(transformed_all)
             
-            print(f"📊 Post-transformation split: {transformed_train.count()} train, {transformed_test.count()} test samples")
+            #print(f"📊 Post-transformation time split: {transformed_train.count()} train, {transformed_test.count()} test samples")
             
         else:
-            # Within-subject or other strategies: split first, then fit on train only
+            # Within-subject strategy: split by time (EpochID) FIRST, then fit on train only
+            print("🎯 Within-subject strategy: splitting by time (EpochID) FIRST, then fitting on train data")
+            
             if test_df is None:
                 train_df, test_df = self.split_manager.split_dataframe(train_df)
             
-            print(f"📊 Pre-transformation split: {train_df.count()} train, {test_df.count()} test samples")
+            #print(f"📊 Pre-transformation time split: {train_df.count()} train, {test_df.count()} test samples")
             
             # Fit on train data only
             self.fit(train_df)

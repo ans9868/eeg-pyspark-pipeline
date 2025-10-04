@@ -93,7 +93,7 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
             for row in label_counts.collect():
                 print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
         
-        df_with_labels = df_with_labels.drop("Group")
+        # df_with_labels = df_with_labels.drop("Group") # kept for analytics for graphs/datascience
         return df_with_labels
     
     elif config.experiment_type == "ML Fingerprinting":

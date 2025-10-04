@@ -34,16 +34,16 @@ def create_test_data(spark: SparkSession):
     # Create test data with 4 subjects (2 train, 2 test)
     data = [
         # Train subjects (will get +1 applied)
-        ("sub-001", "epoch-1", "control", Vectors.dense([1.0, 2.0, 3.0])),
-        ("sub-001", "epoch-2", "control", Vectors.dense([1.1, 2.1, 3.1])),
-        ("sub-002", "epoch-1", "control", Vectors.dense([2.0, 3.0, 4.0])),
-        ("sub-002", "epoch-2", "control", Vectors.dense([2.1, 3.1, 4.1])),
+        ("sub-001", 1, "control", Vectors.dense([1.0, 2.0, 3.0])),
+        ("sub-001", 2, "control", Vectors.dense([1.1, 2.1, 3.1])),
+        ("sub-002", 1, "control", Vectors.dense([2.0, 3.0, 4.0])),
+        ("sub-002", 2, "control", Vectors.dense([2.1, 3.1, 4.1])),
         
         # Test subjects (should remain unchanged)
-        ("sub-003", "epoch-1", "patient", Vectors.dense([3.0, 4.0, 5.0])),
-        ("sub-003", "epoch-2", "patient", Vectors.dense([3.1, 4.1, 5.1])),
-        ("sub-004", "epoch-1", "patient", Vectors.dense([4.0, 5.0, 6.0])),
-        ("sub-004", "epoch-2", "patient", Vectors.dense([4.1, 5.1, 6.1])),
+        ("sub-003", 1, "patient", Vectors.dense([3.0, 4.0, 5.0])),
+        ("sub-003", 2, "patient", Vectors.dense([3.1, 4.1, 5.1])),
+        ("sub-004", 1, "patient", Vectors.dense([4.0, 5.0, 6.0])),
+        ("sub-004", 2, "patient", Vectors.dense([4.1, 5.1, 6.1])),
     ]
     
     return spark.createDataFrame(data, schema)

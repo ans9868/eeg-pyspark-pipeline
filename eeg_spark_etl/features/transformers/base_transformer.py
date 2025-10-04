@@ -116,7 +116,8 @@ class BaseTransformer:
             transformed_test = self.transform(test_df)
             return transformed_train, transformed_test
         else:
-            return transformed_train, transformed_train
+            raise ValueError("Test DataFrame is required for fit_transform, it is currently empty")
+            # return transformed_train, transformed_train
     
     def validate_config(self) -> bool:
         """
