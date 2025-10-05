@@ -99,13 +99,9 @@ class PCATransformer(BaseTransformer):
         else:
             print(f"   Components: {self.n_components}")
         
-        # Create standard scaler (PCA works better with standardized data)
-        scaler = StandardScaler(
-            inputCol="features",
-            outputCol="scaled_features",
-            withStd=True,
-            withMean=True
-        )
+        # Note: PCA transformer now works directly on features without automatic standardization
+        # This makes it consistent with direct PySpark ML PCA usage
+        # If standardization is needed, it should be applied as a separate transformer step
         
         # Get feature dimension from first row
         first_row = train_df.select("features").first()
@@ -130,15 +126,15 @@ class PCATransformer(BaseTransformer):
         else:
             k = min(self.n_components, feature_dim, train_df.count())
         
-        # Create PCA
+        # Create PCA (working directly on features)
         pca = PCA(
-            inputCol="scaled_features",
+            inputCol="features",
             outputCol="pca_features",
             k=k
         )
         
-        # Create pipeline
-        pipeline = Pipeline(stages=[scaler, pca])
+        # Create pipeline (just PCA, no automatic standardization)
+        pipeline = Pipeline(stages=[pca])
         
         # Fit pipeline
         self.pipeline_model = pipeline.fit(train_df)
@@ -168,11 +164,11 @@ class PCATransformer(BaseTransformer):
             # Recreate PCA with correct number of components
             if self.n_components != k:
                 pca = PCA(
-                    inputCol="scaled_features",
+                    inputCol="features",
                     outputCol="pca_features",
                     k=self.n_components
                 )
-                pipeline = Pipeline(stages=[scaler, pca])
+                pipeline = Pipeline(stages=[pca])
                 self.pipeline_model = pipeline.fit(train_df)
                 self.pca_model = self.pipeline_model.stages[-1]
         
@@ -205,8 +201,8 @@ class PCATransformer(BaseTransformer):
         # Apply PCA transformation
         transformed_df = self.pipeline_model.transform(df)
         
-        # Rename pca_features to features and drop intermediate columns
-        final_df = transformed_df.drop("features", "scaled_features").withColumnRenamed("pca_features", "features")
+        # Rename pca_features to features and drop original features column
+        final_df = transformed_df.drop("features").withColumnRenamed("pca_features", "features")
         
         print(f"✅ PCATransformer applied - reduced to {self.n_components} components")
         

@@ -14,7 +14,7 @@ from eeg_spark_etl.features.feature_transformations import transform_features
 # ProcessSubjectUDTF is now created via factory function make_process_subject_udtf
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data, safe_parquet_write, save_transformed_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
-from eeg_spark_etl.utils import extract_subject_id
+from eeg_spark_etl.utils import extract_subject_id, encode_groups_to_labels
 from pyspark.ml.feature import StringIndexer
 
 # Import UnifiedConfigHandler for type hints
@@ -26,122 +26,6 @@ except ImportError:
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
 
-
-def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_intermediate_counts: bool = False) -> DataFrame:
-    """
-    Encode group column to numeric labels for ML training using Spark's StringIndexer.
-    
-    Args:
-        df: DataFrame with potential 'Group' and 'label' columns
-        config: UnifiedConfigHandler
-        
-    Returns:
-        DataFrame with 'label' column (either existing or newly created)
-    """
-    print("🔄 Checking for group/label encoding requirements...")
-    
-    # Get experiment type to determine label strategy
-    experiment_type = config.experiment_type
-    print(f"   🔬 Experiment type: {experiment_type}")
-    
-    # Check which columns exist
-    has_group = "Group" in df.columns
-    has_subject_id = "SubjectID" in df.columns
-    has_label = "label" in df.columns
-    
-    if has_label:
-        print("   ✅ Label column already exists, no Group column - returning DataFrame as-is")
-        # Add debugging to check label distribution
-        if show_intermediate_counts:
-            label_counts = df.groupBy("label").count().orderBy("label")
-            print(f"   📊 Existing label distribution:")
-            for row in label_counts.collect():
-                print(f"      Label {row['label']}: {row['count']} samples")
-        return df
-    elif config.experiment_type == "ML Classification":
-        if not has_group:
-            print("   ❌ ERROR: Neither 'Group' nor 'label' column found in DataFrame")
-            print(f"   📋 Available columns: {df.columns}")
-            raise ValueError("DataFrame must contain either 'Group' column for encoding or 'label' column for ML training")
-        
-        print("   🔄 Group column found, no label column - encoding groups to labels...")
-        # Create StringIndexer with alphabetical ascending order
-        string_indexer = StringIndexer(
-            inputCol="Group", 
-            outputCol="label",
-            stringOrderType="alphabetAsc",  # Alphabetical ascending order
-            handleInvalid="error"  # Throw error for unseen groups
-        )
-        
-        # Fit the indexer on the data
-        print("   🔧 Fitting StringIndexer on group data...")
-        indexer_model = string_indexer.fit(df)
-        
-        # Transform the data to add labels
-        df_with_labels = indexer_model.transform(df)
-        
-        # Get the mapping for display
-        labels = indexer_model.labels
-        label_mapping = {group: idx for idx, group in enumerate(labels)}
-        
-        print(f"   ✅ Encoded {len(labels)} groups to labels: {label_mapping}")
-        print(f"   📊 Label distribution:")
-        
-        # Show label distribution
-        if show_intermediate_counts:
-            label_counts = df_with_labels.groupBy("label", "Group").count().orderBy("label")
-            for row in label_counts.collect():
-                print(f"      Label {row['label']} ({row['Group']}): {row['count']} samples")
-        
-        # df_with_labels = df_with_labels.drop("Group") # kept for analytics for graphs/datascience
-        return df_with_labels
-    
-    elif config.experiment_type == "ML Fingerprinting":
-        if not has_subject_id:
-            print("   ❌ ERROR: Neither 'SubjectID' nor 'label' column found in DataFrame")
-            print(f"   📋 Available columns: {df.columns}")
-            raise ValueError("DataFrame must contain either 'SubjectID' column for encoding or 'label' column for ML training")
-        
-        print("   🔄 SubjectID column found, no label column - encoding subjects to labels...")
-        # Create StringIndexer with alphabetical ascending order
-        string_indexer = StringIndexer(
-            inputCol="SubjectID", 
-            outputCol="label",
-            stringOrderType="alphabetAsc",  # Alphabetical ascending order
-            handleInvalid="error"  # Throw error for unseen subjects
-        )
-        
-        # Fit the indexer on the data
-        print("   🔧 Fitting StringIndexer on subject data...")
-        indexer_model = string_indexer.fit(df)
-        
-        # Transform the data to add labels
-        df_with_labels = indexer_model.transform(df)
-        
-        # Get the mapping for display
-        labels = indexer_model.labels
-        label_mapping = {subject_id: idx for idx, subject_id in enumerate(labels)}
-        
-        print(f"   ✅ Encoded {len(labels)} subjects to labels: {label_mapping}")
-        print(f"   📊 Subject label distribution:")
-        
-        # Show label distribution
-        if show_intermediate_counts:
-            label_counts = df_with_labels.groupBy("label", "SubjectID").count().orderBy("label")
-            for row in label_counts.collect():
-                print(f"      Label {row['label']} ({row['SubjectID']}): {row['count']} samples")
-        
-        # Don't drop SubjectID for fingerprinting (needed for analysis)
-        return df_with_labels
-    
-    else:
-        # Handle other experiment types or error cases
-        print(f"   ❌ ERROR: Unsupported experiment type: {config.experiment_type}")
-        print(f"   📋 Available columns: {df.columns}")
-        raise ValueError(f"Unsupported experiment type: {config.experiment_type}. Supported types: ML Classification, ML Fingerprinting")
-
-
-     
 
 
 def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler' = None) -> Dict[str, str]:
@@ -331,6 +215,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             import mne
             import numpy as np
             
+            #TODO make it such that this is able to work with other formats by checking the suffix of the file
             raw_eeglab = mne.io.read_raw_eeglab(sample_subject["Path"], preload=False, verbose=False)
             channel_names = raw_eeglab.info['ch_names']
             
@@ -666,7 +551,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 transformed_test_df.unpersist()
         
         # Clean up processed subjects DataFrame
-        processed_subjects_df.unpersist()
+        # processed_subjects_df.unpersist() # let spark handle this since may need it for other steps
         
         # Clean up temp views to prevent any accidental access
         try:
