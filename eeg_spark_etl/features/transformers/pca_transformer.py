@@ -3,13 +3,8 @@ PCA transformer for dimensionality reduction using PySpark ML.
 """
 
 from typing import Any, Dict, List, Optional
-from pyspark.ml import Pipeline, PipelineModel
-from typing import Union
 from pyspark.sql import DataFrame
-from pyspark.sql.functions import col, udf
-from pyspark.sql.types import DoubleType, ArrayType
-from pyspark.ml.feature import PCA, StandardScaler
-from pyspark.ml import Pipeline
+from pyspark.ml.feature import PCA
 from pyspark.ml.linalg import VectorUDT
 
 from .base_transformer import BaseTransformer
@@ -33,8 +28,6 @@ class PCATransformer(BaseTransformer):
         """
         super().__init__(config)
         self.pca_model = None
-        self.scaler_model: Optional[PipelineModel] = None
-        self.pipeline_model: Optional[PipelineModel] = None
         self.n_components: Optional[int] = None
         self.variance_retained: Optional[float] = None
         self.pca_mode = None  # 'variance' or 'manual'
@@ -99,10 +92,6 @@ class PCATransformer(BaseTransformer):
         else:
             print(f"   Components: {self.n_components}")
         
-        # Note: PCA transformer now works directly on features without automatic standardization
-        # This makes it consistent with direct PySpark ML PCA usage
-        # If standardization is needed, it should be applied as a separate transformer step
-        
         # Get feature dimension from first row
         first_row = train_df.select("features").first()
         if first_row is None:
@@ -126,26 +115,19 @@ class PCATransformer(BaseTransformer):
         else:
             k = min(self.n_components, feature_dim, train_df.count())
         
-        # Create PCA (working directly on features)
+        # Create and fit PCA directly (no internal pipeline needed)
         pca = PCA(
             inputCol="features",
             outputCol="pca_features",
             k=k
         )
         
-        # Create pipeline (just PCA, no automatic standardization)
-        pipeline = Pipeline(stages=[pca])
-        
-        # Fit pipeline
-        self.pipeline_model = pipeline.fit(train_df)
-        
-        # Get the PCA model to extract information
-        pca_model = self.pipeline_model.stages[-1]
-        self.pca_model = pca_model
+        # Fit PCA directly
+        self.pca_model = pca.fit(train_df)
         
         # Calculate explained variance if in variance mode
         if self.pca_mode == 'variance':
-            explained_variance = pca_model.explainedVariance.toArray()
+            explained_variance = self.pca_model.explainedVariance.toArray()
             cumulative_variance = explained_variance.cumsum()
             
             # Find number of components needed for target variance
@@ -161,16 +143,14 @@ class PCATransformer(BaseTransformer):
             print(f"   Selected {self.n_components} components")
             print(f"   Actual variance retained: {actual_variance:.1%}")
             
-            # Recreate PCA with correct number of components
+            # Refit PCA with correct number of components if needed
             if self.n_components != k:
                 pca = PCA(
                     inputCol="features",
                     outputCol="pca_features",
                     k=self.n_components
                 )
-                pipeline = Pipeline(stages=[pca])
-                self.pipeline_model = pipeline.fit(train_df)
-                self.pca_model = self.pipeline_model.stages[-1]
+                self.pca_model = pca.fit(train_df)
         
         self.is_fitted = True
         print(f"✅ PCATransformer fitted with {self.n_components} components")
@@ -190,16 +170,16 @@ class PCATransformer(BaseTransformer):
         if not self.is_fitted:
             raise ValueError("Transformer must be fitted before calling transform()")
         
-        if self.pipeline_model is None:
-            raise ValueError("PCA pipeline model not available")
+        if self.pca_model is None:
+            raise ValueError("PCA model not available")
         
         if "features" not in df.columns:
             raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
         print(f"🔄 Applying PCA transformation to DenseVector features...")
         
-        # Apply PCA transformation
-        transformed_df = self.pipeline_model.transform(df)
+        # Apply PCA transformation directly using the fitted model
+        transformed_df = self.pca_model.transform(df)
         
         # Rename pca_features to features and drop original features column
         final_df = transformed_df.drop("features").withColumnRenamed("pca_features", "features")

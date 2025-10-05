@@ -409,6 +409,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)"
                 fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
                 
+                # Pass through leaky_lpso flag if it exists
+                if 'leaky_lpso' in config.get('data_leakage_prevention', {}):
+                    fold_config['data_leakage_prevention']['leaky_lpso'] = config['data_leakage_prevention']['leaky_lpso']
+                
                 # Create a new UnifiedConfigHandler with the modified config
                 from config_handler import UnifiedConfigHandler
                 

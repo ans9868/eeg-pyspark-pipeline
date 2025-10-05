@@ -20,10 +20,11 @@ try:
 except ImportError:
     # Fallback for when config_handler is not available
     UnifiedConfigHandler = None
-
 # ========================================
 # CORE HASH SYSTEM
 # ========================================
+
+MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1 
 
 def generate_stage_hash(config: 'UnifiedConfigHandler', stage: str) -> str:
     """

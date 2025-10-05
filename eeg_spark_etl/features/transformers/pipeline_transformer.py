@@ -63,6 +63,7 @@ class TrainTestSplitManager:
         # Post-transformation split flag (for transform-all-together strategy)
         self.post_transform_split = False
 
+
         # Use UnifiedConfigHandler
         self.use_config_handler = True # ! is this necessary?
 
@@ -104,6 +105,7 @@ class TrainTestSplitManager:
             # We just need to ensure no additional splitting happens here
             self.train_subjects = set()
             self.test_subjects = set()
+            
         elif 'Within-subject' in strategy and 'train/test split' in strategy:
             print("🎯 Within-subject split strategy detected - each subject will be split 80/20")
             # For within-subject split, we don't pre-assign subjects to train/test
@@ -125,22 +127,11 @@ class TrainTestSplitManager:
 
         for group_name, file_paths in groups.items():
             for file_path in file_paths:
-                subject_id = self._extract_subject_id(file_path)
+                subject_id = extract_subject_id(file_path)
                 self.all_subjects.add(subject_id)
 
         print(f"📊 Found {len(self.all_subjects)} total subjects in configuration")
     
-    def _extract_subject_id(self, file_path: str) -> str:
-        """
-        Extract subject ID from file path using the utility function.
-        
-        Args:
-            file_path: Path to the EEG data file
-            
-        Returns:
-            Subject ID string
-        """
-        return extract_subject_id(file_path)
     
     def _parse_single_split_config(self, data_leakage_config: Dict[str, Any]):
         """Parse single train/test split configuration."""
@@ -161,7 +152,7 @@ class TrainTestSplitManager:
         
         # Extract subject IDs from test paths
         for path in test_subjects_paths:
-            subject_id = self._extract_subject_id(path)
+            subject_id = extract_subject_id(path)
             self.test_subjects.add(subject_id)
         
         # Validate count
@@ -185,7 +176,7 @@ class TrainTestSplitManager:
             
             # Extract subject IDs from test paths
             for path in test_subjects_paths:
-                subject_id = self._extract_subject_id(path)
+                subject_id = extract_subject_id(path)
                 self.test_subjects.add(subject_id)
             
             # All other subjects are train
@@ -567,7 +558,7 @@ class TrainTestSplitManager:
         # Extract subject IDs from test paths
         test_subject_ids = set()
         for test_path in test_subject_paths:
-            subject_id = self._extract_subject_id(test_path)
+            subject_id = extract_subject_id(test_path)
             test_subject_ids.add(subject_id)
         
         # Set test subjects for this fold
@@ -1029,14 +1020,32 @@ class FeaturePipeline(BaseTransformer):
             
             #print(f"📊 Post-transformation time split: {transformed_train.count()} train, {transformed_test.count()} test samples")
             
+        elif self.config.leaky_lpso and test_df is not None:
+            # Leaky LPSO strategy: fit on ALL subjects (including test), then transform separately
+            print("🎯 LEAKY LPSO strategy: fitting transformers on ALL subjects (including test)")
+            print("   ⚠️  This will cause data leakage - test subjects influence transformation parameters")
+            
+            # Combine train and test for fitting (leaky!)
+            all_data = train_df.union(test_df)
+            print(f"   📊 Fitting on all data (train.union(test)) total samples (train + test) - THIS IS LEAKY!!!")
+            
+            # Fit on ALL data (including test subjects)
+            self.fit(all_data)
+            
+            # Transform train and test separately
+            transformed_train = self.transform(train_df)
+            transformed_test = self.transform(test_df)
+            
+            # print(f"   📊 Transformed: {transformed_train.count()} train, {transformed_test.count()} test samples")
+            
         else:
-            # Within-subject strategy: split by time (EpochID) FIRST, then fit on train only
-            print("🎯 Within-subject strategy: splitting by time (EpochID) FIRST, then fitting on train data")
+            # Standard strategy: split FIRST, then fit on train only
+            print("🎯 Standard LPSO strategy: splitting FIRST, then fitting on train data only")
             
             if test_df is None:
                 train_df, test_df = self.split_manager.split_dataframe(train_df)
             
-            #print(f"📊 Pre-transformation time split: {train_df.count()} train, {test_df.count()} test samples")
+            #print(f"📊 Pre-transformation split: {train_df.count()} train, {test_df.count()} test samples")
             
             # Fit on train data only
             self.fit(train_df)
