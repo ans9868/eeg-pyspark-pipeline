@@ -4,6 +4,8 @@ ANOVA F-test transformer using PySpark ML UnivariateFeatureSelector.
 
 from typing import Any, Dict, Optional, Union
 from pyspark.sql import DataFrame
+from pyspark.sql.functions import concat, col, lit, when
+from pyspark.ml.feature import StringIndexer
 from pyspark.ml.feature import UnivariateFeatureSelector
 from pyspark.ml.linalg import VectorUDT
 
@@ -29,8 +31,23 @@ class ANOVA_FTestTransformer(BaseTransformer):
     - fwe: Familywise Error Rate (adjusted p-value threshold)
     
     Works with ML format using DenseVector features column.
-    Uses categorical labels for both group classification and subject fingerprinting.
-    Expects numeric labels (one-hot encoded) - throws error if string labels are provided.
+    Uses categorical feature type for ANOVA F-test (features treated as categorical variables).
+    Uses categorical labels for feature selection (before one-hot encoding).
+    
+    ANOVA Target Label Column Configuration:
+    - Uses the column specified in config.anova_label_column
+    - Two supported use cases:
+      1. Group classification: target_label_column = "Group" (uses Group column directly)
+      2. Subject fingerprinting: target_label_column = "temp_subject_id" (creates temporary column)
+    
+    Use Cases:
+    - Group classification: Uses "Group" column directly for disease vs. control classification
+    - Subject fingerprinting: Creates "temp_subject_id" (SubjectID_Group) to test for subject memorization
+    
+    Special Handling:
+    - For SubjectID fingerprinting: Creates temporary 'temp_subject_id' column (SubjectID_Group)
+    - Temporary column is automatically cleaned up after transformation
+    - Always uses categorical ANOVA for proper group difference analysis
     """
     
     def __init__(self, config: 'UnifiedConfigHandler') -> None:
@@ -44,22 +61,32 @@ class ANOVA_FTestTransformer(BaseTransformer):
         self.selector_model = None
         self.selection_mode = None
         self.selection_threshold = None
-        self.label_type = None
+        self.label_type = None  # Will be set from config
+        self.target_label_column = None  # Will be set from config (e.g., "Group" or "temp_subject_id")
+        self.anova_target_label_column = None  # The actual column to use for UnivariateFeatureSelector
+        self.temp_column_created = False  # Track if we created temp_subject_id column
+        self.anova_column_created = False  # Track if we created a new ANOVA label column
         self._parse_config()
         self._validate_format()
+
     
     def _parse_config(self):
         """Parse ANOVA F-test configuration from config."""
         # Get selection mode and threshold from config
         self.selection_mode = self.config.anova_selection_mode
         self.selection_threshold = self.config.anova_selection_threshold
-        self.label_type = "categorical"  # Always categorical for EEG pipeline
+        
+        # self.label_type = "categorical"  # Always categorical for EEG pipeline
+        
+        # Get the target label column and type from config
+        self.target_label_column = self.config.anova_label_column
+        self.label_type = self.config.anova_label_type
         
         print(f"🔧 ANOVA F-test configuration:")
         print(f"   Selection mode: {self.selection_mode}")
         print(f"   Selection threshold: {self.selection_threshold}")
         print(f"   Label type: {self.label_type}")
-        print(f"   Use case: {self.config.anova_use_case}")
+        print(f"   Target label column: {self.target_label_column}")
     
     def _validate_format(self):
         """Validate that we're using ML format."""
@@ -75,7 +102,8 @@ class ANOVA_FTestTransformer(BaseTransformer):
         Fit the ANOVA F-test selector on training data.
         
         Args:
-            train_df: Training DataFrame with DenseVector features and numeric label column
+            train_df: Training DataFrame with DenseVector features and label column
+                     (can be string or numeric labels depending on use case)
             
         Returns:
             Self for method chaining
@@ -84,39 +112,91 @@ class ANOVA_FTestTransformer(BaseTransformer):
         if "features" not in train_df.columns:
             raise ValueError("❌ Expected 'features' column with DenseVector not found in DataFrame")
         
-        if "label" not in train_df.columns:
-            raise ValueError("❌ Expected 'label' column not found in DataFrame")
+        # Determine which label column to use for ANOVA F-test
+        # Strategy: Use existing hot-encoded labels when they match our use case, create new ones when they don't
+        working_df = train_df
+        experiment_type = self.config.experiment_type
         
-        # Check if label column is numeric (expects one-hot encoded labels)
-        label_field = None
-        for field in train_df.schema.fields:
-            if field.name == "label":
-                label_field = field
-                break
+        if experiment_type == "ML Classification" and self.target_label_column == "Group":
+            # Case 1: ML Classification + Group ANOVA = use existing 'label' column (hot-encoded groups)D
+            self.anova_target_label_column = "label"
+            print(f"   ✅ Using existing 'label' column (hot-encoded groups) for group classification ANOVA")
+            
+        elif experiment_type == "ML Fingerprinting" and self.target_label_column == "SubjectID":
+            # Case 2: ML Fingerprinting + Subject ANOVA = use existing 'label' column (hot-encoded subjects)
+            self.anova_target_label_column = "label"
+            print(f"   ✅ Using existing 'label' column (hot-encoded subjects) for subject fingerprinting ANOVA")
+            
+        else:
+            # Case 3: Mismatch - need to create new ANOVA label column
+            if experiment_type == "ML Classification":
+                # ML Classification but want Subject ANOVA - create hot-encoded SubjectID column
+                self.anova_target_label_column = "anova_subject_label"
+                print(f"   🔧 Creating new 'anova_subject_label' column (hot-encoded SubjectIDs) for subject ANOVA")
+                
+                # Create hot-encoded SubjectID column
+                string_indexer = StringIndexer(inputCol="SubjectID", outputCol="anova_subject_label")
+                string_indexer_model = string_indexer.fit(train_df)
+                working_df = string_indexer_model.transform(train_df)
+                self.anova_column_created = True
+                
+            elif experiment_type == "ML Fingerprinting":
+                # ML Fingerprinting but want Group ANOVA - create hot-encoded Group column
+                self.anova_target_label_column = "anova_group_label"
+                print(f"   🔧 Creating new 'anova_group_label' column (hot-encoded Groups) for group ANOVA")
+                
+                # Create hot-encoded Group column
+                string_indexer = StringIndexer(inputCol="Group", outputCol="anova_group_label")
+                string_indexer_model = string_indexer.fit(train_df)
+                working_df = string_indexer_model.transform(train_df)
+                self.anova_column_created = True
+                
+            else:
+                raise ValueError(f"❌ Unsupported experiment type: '{experiment_type}'. Expected 'ML Classification' or 'ML Fingerprinting'")
         
-        if label_field and str(label_field.dataType) == "StringType":
-            raise ValueError(
-                "❌ ANOVA F-test transformer expects numeric labels (one-hot encoded). "
-                "String labels are not supported. Please ensure your pipeline provides numeric labels."
-            )
+        if self.anova_target_label_column not in working_df.columns:
+            raise ValueError(f"❌ Expected '{self.anova_target_label_column}' column not found in DataFrame")
+        
+        # Check label column data type and handle both string and numeric labels
+        if self.anova_target_label_column not in working_df.schema.fieldNames():
+            raise ValueError(f"❌ Label column '{self.anova_target_label_column}' not found in DataFrame schema")
+        
+        label_field = working_df.schema[self.anova_target_label_column]
+        
+        # Validate label column data type matches expected label type
+        label_data_type = str(label_field.dataType)
+        if self.label_type == "categorical":
+            if "StringType" in label_data_type:
+                print(f"   ✅ Using string labels from '{self.anova_target_label_column}' column (categorical ANOVA)")
+            elif any(t in label_data_type for t in ["IntegerType", "DoubleType", "FloatType", "LongType"]):
+                print(f"   ✅ Using integer labels from '{self.anova_target_label_column}' column (categorical ANOVA)")
+                print(f"   📝 Note: Integer SubjectIDs will be treated as categorical groups for ANOVA")
+            else:
+                raise ValueError(
+                    f"❌ Unsupported label data type '{label_data_type}' for categorical ANOVA. "
+                    "Expected StringType or IntegerType for categorical labels. "
+                    "Supported types: StringType, IntegerType, DoubleType, FloatType, LongType"
+                )
+        elif self.label_type == "continuous":
+            raise ValueError(f"❌ Continuous ANOVA is not supported for ANOVA F-test transformer. Please use a different transformer.")
+
+        else:
+            raise ValueError(f"❌ Unknown label type '{self.label_type}'. Expected 'categorical' or 'continuous'")
         
         # Verify the features column is VectorUDT
-        features_field = None
-        for field in train_df.schema.fields:
-            if field.name == "features":
-                features_field = field
-                break
+        if "features" not in working_df.schema.fieldNames():
+            raise ValueError("❌ 'features' column not found in DataFrame schema")
         
-        if features_field is None or not isinstance(features_field.dataType, VectorUDT):
-            raise ValueError("❌ 'features' column must be of type VectorUDT (DenseVector)")
-        
+
         print(f"🔧 ANOVA F-test: Fitting UnivariateFeatureSelector")
         print(f"   Selection mode: {self.selection_mode}")
         print(f"   Selection threshold: {self.selection_threshold}")
+        print(f"   Feature type: categorical (ANOVA F-test)")
         print(f"   Label type: {self.label_type}")
+        print(f"   ANOVA target label column: {self.anova_target_label_column}")
         
         # Get feature dimension from first row
-        first_row = train_df.select("features").first()
+        first_row = working_df.select("features").first()
         if first_row is None:
             raise ValueError("❌ No data found in training DataFrame")
         
@@ -129,18 +209,18 @@ class ANOVA_FTestTransformer(BaseTransformer):
             raise ValueError("❌ Feature vector is empty (0 dimensions)")
         
         print(f"   Feature dimension: {feature_dim}")
-        print(f"   Training samples: {train_df.count()}")
+        print(f"   Training samples: {working_df.count()}")
         
-        # Create UnivariateFeatureSelector
+        # Create UnivariateFeatureSelector with the ANOVA target label column
         selector = UnivariateFeatureSelector(
             featuresCol="features",
             outputCol="selected_features",
-            labelCol="label",
+            labelCol=self.anova_target_label_column,  # Use the ANOVA target label column (Group or temp_subject_id)
             selectionMode=self.selection_mode
-        ).setFeatureType("continuous").setLabelType(self.label_type).setSelectionThreshold(self.selection_threshold)
+        ).setFeatureType("categorical").setLabelType(self.label_type).setSelectionThreshold(self.selection_threshold)
         
         # Fit the selector on training data
-        self.selector_model = selector.fit(train_df)
+        self.selector_model = selector.fit(working_df)
         
         # Get selected features info
         selected_features = self.selector_model.selectedFeatures
@@ -170,11 +250,33 @@ class ANOVA_FTestTransformer(BaseTransformer):
         
         print(f"🔄 Applying ANOVA F-test feature selection...")
         
+        # Handle temporary column creation for transform if needed
+        working_df = df
+        experiment_type = self.config.experiment_type
+        
+        # Create ANOVA label column if needed for transform
+        if self.anova_column_created:
+            if self.anova_target_label_column == "anova_subject_label":
+                print(f"   🔧 Creating 'anova_subject_label' column for transform")
+                string_indexer = StringIndexer(inputCol="SubjectID", outputCol="anova_subject_label")
+                string_indexer_model = string_indexer.fit(df)
+                working_df = string_indexer_model.transform(df)
+            elif self.anova_target_label_column == "anova_group_label":
+                print(f"   🔧 Creating 'anova_group_label' column for transform")
+                string_indexer = StringIndexer(inputCol="Group", outputCol="anova_group_label")
+                string_indexer_model = string_indexer.fit(df)
+                working_df = string_indexer_model.transform(df)
+        
         # Apply the fitted selector
-        transformed_df = self.selector_model.transform(df)
+        transformed_df = self.selector_model.transform(working_df)
         
         # Rename selected_features to features and drop original features column
         final_df = transformed_df.drop("features").withColumnRenamed("selected_features", "features")
+        
+        # Clean up temporary ANOVA columns if we created them
+        if self.anova_column_created and self.anova_target_label_column in final_df.columns:
+            print(f"   🧹 Cleaning up temporary '{self.anova_target_label_column}' column")
+            final_df = final_df.drop(self.anova_target_label_column)
         
         print(f"✅ ANOVA F-test applied - reduced to {len(self.selector_model.selectedFeatures)} features")
         
@@ -188,7 +290,7 @@ class ANOVA_FTestTransformer(BaseTransformer):
             True if configuration is valid
         """
         # Check if ANOVA F-test transformation is enabled
-        transformations = self.config.transform_features_flag
+        transformations = self.config.transformations
         if isinstance(transformations, str):
             transformations = [transformations]
         

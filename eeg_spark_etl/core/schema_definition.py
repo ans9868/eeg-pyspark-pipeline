@@ -4,7 +4,7 @@ from pyspark.ml.linalg import VectorUDT
 # Subject table schema, - not used but its good for reference -
 def get_subject_schema() -> StructType:
     return StructType([
-        StructField("SubjectID", StringType(), False),
+        StructField("SubjectID", IntegerType(), False),  # SubjectID should be integer for consistency
         StructField("Group", StringType(), False),
         StructField("Path", StringType(), False),
     ])
@@ -19,10 +19,11 @@ except ImportError:
     # Fallback for when config_handler is not available
     UnifiedConfigHandler = None
 
+# KEEP - Deprecated but may bring back in the future. Features table schema  where each row is a feature for a subject and epoch 
 def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = None, config: Optional['UnifiedConfigHandler'] = None) -> StructType:
     if schema_type == "analysis":
         return StructType([
-            StructField("SubjectID", StringType(), False),
+            StructField("SubjectID", IntegerType(), False),  # SubjectID should be integer for categorical ANOVA
             StructField("EpochID", IntegerType(), False),
             StructField("Group", StringType(), True),
             StructField("Electrode", StringType(), True),
@@ -39,7 +40,6 @@ def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = No
     else:
         raise ValueError(f"Unknown schema type: {schema_type}. Valid types are 'analysis' and 'ml'")
 
-# KEEP - Deprecated but may bring back in the future. Features table schema  where each row is a feature for a subject and epoch 
 def generate_ml_schema(channel_names: List[str], config: 'UnifiedConfigHandler') -> StructType:
     """
     Generate ML schema using DenseVector format for features.
@@ -53,7 +53,7 @@ def generate_ml_schema(channel_names: List[str], config: 'UnifiedConfigHandler')
     """
     # Schema with DenseVector for all features
     return StructType([
-        StructField("SubjectID", StringType(), False),
+        StructField("SubjectID", IntegerType(), False),  # SubjectID should be integer for categorical ANOVA
         StructField("EpochID", IntegerType(), False), 
         StructField("Group", StringType(), True),
         StructField("features", VectorUDT(), False)  # DenseVector containing all features

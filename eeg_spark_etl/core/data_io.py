@@ -239,7 +239,7 @@ def _validate_lpso_transformed(transformed_dir: Path, config: 'UnifiedConfigHand
             test_subject_ids.append(subject_id)
         
         # Create fold directory name
-        fold_dir_name = "_".join(sorted(test_subject_ids))
+        fold_dir_name = "_".join(f"sub-{sid}" for sid in sorted(test_subject_ids))
         fold_dir = transformed_dir / fold_dir_name
         
         if not fold_dir.exists():
@@ -436,7 +436,7 @@ def _load_lpso_transformed_data(spark: SparkSession, transformed_dir: Path, conf
             test_subject_ids.append(subject_id)
         
         # Create fold directory name
-        fold_dir_name = "_".join(sorted(test_subject_ids))
+        fold_dir_name = "_".join(f"sub-{sid}" for sid in sorted(test_subject_ids))
         fold_dir = transformed_dir / fold_dir_name
         
         if not fold_dir.exists():
@@ -877,7 +877,7 @@ def save_transformed_data(
         if fold_info and fold_info.get('is_lpso_fold'):
             # LPSO individual fold: save in subdirectory named after test subjects
             test_subject_ids = fold_info.get('test_subject_ids', [])
-            fold_dir_name = "_".join(sorted(test_subject_ids))
+            fold_dir_name = "_".join(f"sub-{sid}" for sid in sorted(test_subject_ids))
             fold_save_path = save_transformed_path / fold_dir_name
             fold_save_path.mkdir(parents=True, exist_ok=True)
             

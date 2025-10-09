@@ -272,7 +272,8 @@ class TrainTestSplitManager:
         Returns:
             Tuple of (train_df, test_df)
         """
-        print(f"🔍 SplitManager: DataFrame has {df.count()} rows")
+        if self.config.show_intermediate_counts:
+            print(f"🔍 SplitManager: DataFrame has {df.count()} rows")
         print(f"🔍 SplitManager: DataFrame columns: {df.columns}")
         
         if self.within_subject_split:
@@ -291,9 +292,10 @@ class TrainTestSplitManager:
             print(f"   This may cause data leakage but allows transformers to fit on all data")
             
             # Validate that DataFrame has data
-            row_count = df.count()
-            if row_count == 0:
-                raise ValueError("❌ DataFrame is empty! Cannot proceed with transformation.")
+            if self.config.show_intermediate_counts:
+                row_count = df.count()
+                if row_count == 0:
+                    raise ValueError("❌ DataFrame is empty! Cannot proceed with transformation.")
             
             # Check if features column exists
             if "features" not in df.columns:
@@ -322,7 +324,9 @@ class TrainTestSplitManager:
         train_df = df.filter(col("SubjectID").isin(list(self.train_subjects)))
         test_df = df.filter(col("SubjectID").isin(list(self.test_subjects)))
         
-        print(f"📊 Split result: {train_df.count()} train samples, {test_df.count()} test samples")
+        # Only show counts if configured to do so
+        if self.config.show_intermediate_counts:
+            print(f"📊 Split result: {train_df.count()} train samples, {test_df.count()} test samples")
         
         return train_df, test_df
     
@@ -788,7 +792,8 @@ class FeaturePipeline(BaseTransformer):
                 try:
                     current_df = transformer.transform(current_df)
                     transformer.log_feature_dimension(current_df, f"after {transformer.__class__.__name__}")
-                    print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
+                    if self.config.show_intermediate_counts:
+                        print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
                     
                     # Cache data after dimensionality reduction if enabled
                     if (cache_dimensionality_reduction and 
@@ -933,7 +938,8 @@ class FeaturePipeline(BaseTransformer):
                 try:
                     current_df = transformer.transform(current_df)
                     transformer.log_feature_dimension(current_df, f"after {transformer.__class__.__name__}")
-                    print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
+                    if self.config.show_intermediate_counts:
+                        print(f"      📊 Data shape after {transformer.__class__.__name__}: {current_df.count()} rows")
                     
                     # Validate that output dimension matches expected
                     output_dim = transformer.get_output_dimension()
