@@ -14,6 +14,104 @@ except ImportError:
 
 # TODO : less forloops and more numpy vectorization for parallilization and possibly joblib for parallel processing the forloops for features extraction 
 
+def get_band_name_from_freq_range(band_low: float, band_high: float, freq_bands: Dict[str, List[float]]) -> str:
+    """Get band name from frequency range."""
+    for band_name, (low, high) in freq_bands.items():
+        if low == band_low and high == band_high:
+            return band_name
+    raise ValueError(f"No band found for range [{band_low}, {band_high}]")
+
+def pre_calculate_all_band_powers(
+    epoch_psd_data: np.ndarray,
+    freqs: np.ndarray,
+    freq_bands: Dict[str, List[float]],
+    channel_names: List[str]
+) -> Dict[str, Dict[str, float]]:
+    """
+    Pre-calculate all band powers for all channels.
+    
+    Args:
+        epoch_psd_data: PSD data for the epoch (channels, frequencies)
+        freqs: Frequency array
+        freq_bands: Dictionary of band names to [low, high] ranges
+        channel_names: List of channel names
+        
+    Returns:
+        Dictionary: {channel_name: {band_name: power_value}}
+    """
+    # print("🔄 Pre-calculating band powers for relative power calculation...")
+    all_channel_band_powers = {}
+    
+    for channel_idx, channel_name in enumerate(channel_names):
+        all_channel_band_powers[channel_name] = {}
+        for band_name, (band_low, band_high) in freq_bands.items():
+            band_mask = (freqs >= band_low) & (freqs < band_high)
+            psd_band = epoch_psd_data[channel_idx, band_mask]
+            all_channel_band_powers[channel_name][band_name] = FEATURE_FUNCTIONS['band_power'](psd_band)
+    
+    return all_channel_band_powers
+
+def calculate_per_channel_per_band_feature(
+    feature_name: str,
+    channel_idx: int,
+    band_low: float,
+    band_high: float,
+    epoch_psd_data: np.ndarray,
+    freqs: np.ndarray,
+    pre_calculated_powers: Optional[Dict[str, Dict[str, float]]] = None,
+    channel_name: Optional[str] = None,
+    freq_bands: Optional[Dict[str, List[float]]] = None
+) -> float:
+    """
+    Calculate a single feature value for a specific channel-band combination.
+    
+    Args:
+        feature_name: Name of the feature to calculate
+        channel_idx: Index of the channel
+        band_low: Lower frequency bound
+        band_high: Upper frequency bound
+        epoch_psd_data: PSD epoch data
+        freqs: Frequency array
+        pre_calculated_powers: Pre-calculated band powers {channel_name: {band_name: power}}
+        channel_name: Channel name (required if using pre_calculated_powers)
+        freq_bands: Dictionary of frequency bands (required for relative_band_power)
+        
+    Returns:
+        float: Calculated feature value
+    """
+    if feature_name == 'band_power':
+        if pre_calculated_powers and channel_name:
+            # Use pre-calculated power
+            band_name = get_band_name_from_freq_range(band_low, band_high, freq_bands)
+            return pre_calculated_powers[channel_name][band_name]
+        else:
+            # Calculate on the fly
+            band_mask = (freqs >= band_low) & (freqs < band_high)
+            psd_band = epoch_psd_data[channel_idx, band_mask]
+            return FEATURE_FUNCTIONS[feature_name](psd_band)
+    
+    if feature_name == 'spectral_entropy':
+        # Always calculate on the fly (doesn't benefit from pre-calculation)
+        band_mask = (freqs >= band_low) & (freqs < band_high)
+        psd_band = epoch_psd_data[channel_idx, band_mask]
+        return FEATURE_FUNCTIONS[feature_name](psd_band)
+    
+    if feature_name == 'relative_band_power':
+        if not pre_calculated_powers or not channel_name or not freq_bands:
+            raise ValueError("Pre-calculated powers, channel_name, and freq_bands required for relative_band_power")
+        
+        # Get band name from frequency range
+        band_name = get_band_name_from_freq_range(band_low, band_high, freq_bands)
+        current_band_power = pre_calculated_powers[channel_name][band_name]
+        total_power = sum(pre_calculated_powers[channel_name].values())
+        
+        if total_power == 0:
+            return 0.0
+        
+        return current_band_power / total_power
+    
+    raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy, relative_band_power for per_channel_per_band")
+
 def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional['UnifiedConfigHandler'] = None, group: Optional[str] = None) -> Iterator[Row]:
     """
     Processes a single epoch and yields feature data matching the schema.
@@ -100,14 +198,20 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                           selected_features: Dict[str, List[str]], group: Optional[str] = None) -> Iterator[Row]:
     """Process epoch in analysis format (long table)"""
     
+    # Check if we need to pre-calculate band powers
+    needs_relative_power = 'relative_band_power' in selected_features.get('per_channel_per_band', [])
+    
+    # Pre-calculate all band powers if needed
+    all_channel_band_powers = None
+    if needs_relative_power:
+        all_channel_band_powers = pre_calculate_all_band_powers(
+            epoch_psd_data, freqs, freq_bands, channel_names
+        )
+    
     # Process per channel per band features (if selected)
     if selected_features.get('per_channel_per_band', []):
         for channel_idx, channel_name in enumerate(channel_names):
             for band_name, (band_low, band_high) in freq_bands.items():
-                # Create band mask
-                band_mask = (freqs >= band_low) & (freqs < band_high)
-                psd_band = epoch_psd_data[channel_idx, band_mask]
-                
                 # Get channel time data
                 channel_data = epoch_data[channel_idx, :]
                 
@@ -116,13 +220,18 @@ def process_epoch_analysis(epoch_id: int, subject_id: str, epoch_data: np.ndarra
                     if feature_name == 'none':
                         continue
                     
-                    # Calculate feature value
-                    if feature_name == 'band_power':
-                        feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
-                    elif feature_name == 'spectral_entropy':
-                        feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
-                    else:
-                        raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy for per_channel_per_band")
+                    # Calculate feature value using standalone function
+                    feature_value = calculate_per_channel_per_band_feature(
+                        feature_name=feature_name,
+                        channel_idx=channel_idx,
+                        band_low=band_low,
+                        band_high=band_high,
+                        epoch_psd_data=epoch_psd_data,
+                        freqs=freqs,
+                        pre_calculated_powers=all_channel_band_powers,
+                        channel_name=channel_name,
+                        freq_bands=freq_bands
+                    )
                     
                     # Create Row for this feature
                     band_feature_row: Row = Row(
@@ -169,6 +278,16 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
                     selected_features: Dict[str, List[str]], group: Optional[str] = None) -> Iterator[Row]:
     """Process epoch in ML format using DenseVector - one row per epoch with all features in a vector"""
     
+    # Check if we need to pre-calculate band powers
+    needs_relative_power = 'relative_band_power' in selected_features.get('per_channel_per_band', [])
+    
+    # Pre-calculate all band powers if needed
+    all_channel_band_powers = None
+    if needs_relative_power:
+        all_channel_band_powers = pre_calculate_all_band_powers(
+            epoch_psd_data, freqs, freq_bands, channel_names
+        )
+    
     # Collect all feature values in order
     feature_values: List[float] = []
     
@@ -176,22 +295,23 @@ def process_epoch_ml(epoch_id: int, subject_id: str, epoch_data: np.ndarray, epo
     per_channel_per_band_features = selected_features.get('per_channel_per_band', [])
     for channel_idx, channel_name in enumerate(channel_names):
         for band_name, (band_low, band_high) in freq_bands.items():
-            # Create band mask
-            band_mask = (freqs >= band_low) & (freqs < band_high)
-            psd_band = epoch_psd_data[channel_idx, band_mask]
-            
             # Process each selected feature
             for feature_name in per_channel_per_band_features:
                 if feature_name == 'none':
                     continue
                 
-                # Calculate feature value
-                if feature_name == 'band_power':
-                    feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
-                elif feature_name == 'spectral_entropy':
-                    feature_value = FEATURE_FUNCTIONS[feature_name](psd_band)
-                else:
-                    raise ValueError(f"❌ Invalid feature name: {feature_name}. Valid names are: band_power, spectral_entropy for per_channel_per_band")
+                # Calculate feature value using standalone function
+                feature_value = calculate_per_channel_per_band_feature(
+                    feature_name=feature_name,
+                    channel_idx=channel_idx,
+                    band_low=band_low,
+                    band_high=band_high,
+                    epoch_psd_data=epoch_psd_data,
+                    freqs=freqs,
+                    pre_calculated_powers=all_channel_band_powers,
+                    channel_name=channel_name,
+                    freq_bands=freq_bands
+                )
                 
                 # Add to feature vector
                 feature_values.append(float(feature_value))

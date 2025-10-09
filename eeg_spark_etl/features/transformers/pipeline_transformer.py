@@ -16,6 +16,7 @@ from .robust_scaler_transformer import RobustScalerTransformer
 from .normalizer_transformer import NormalizerTransformer
 from .log1p_transformer import Log1pTransformer
 from .svd_transformer import SVDTransformer
+from .anova_f_test_transformer import ANOVA_FTestTransformer
 try:
     from ...utils import extract_subject_id
 except ImportError:
@@ -634,6 +635,7 @@ class FeaturePipeline(BaseTransformer):
             'PCA (retain 95% variance)': 'PCATransformer',
             'PCA (manual count)': 'PCATransformer',
             'SVD (k components)': 'SVDTransformer',
+            'ANOVA F-test': 'ANOVA_FTestTransformer',
             # 'Polynomial expansion': 'PolynomialExpansionTransformer', # coming soon
             # 'Cohen test (manual count)': 'CohenTestTransformer', # coming soon
             # 'Cohen test (limit to % for example 0.05)': 'CohenTestTransformer' # coming soon
@@ -834,6 +836,7 @@ class FeaturePipeline(BaseTransformer):
                 k=transformation_config.get('svd_components', 10),
                 compute_u=transformation_config.get('svd_compute_u', False)
             ),
+            'ANOVA_FTestTransformer': lambda: ANOVA_FTestTransformer(self.config),
             # 'CohenTestTransformer': lambda: self._create_cohen_test_transformer(transformation_name)
         }
         
@@ -847,6 +850,7 @@ class FeaturePipeline(BaseTransformer):
             'NormalizerTransformer': "📏 Adding NormalizerTransformer",
             'PCATransformer': "🔍 Adding PCATransformer",
             'SVDTransformer': "🔍 Adding SVDTransformer",
+            'ANOVA_FTestTransformer': "🔬 Adding ANOVA F-test Transformer",
             # 'CohenTestTransformer': "🔬 Adding CohenTestTransformer (not yet implemented)"
         }
         
