@@ -22,6 +22,7 @@ except ImportError:
     UnifiedConfigHandler = None
 
 
+# TODO make this an ABC (abstract base class) like we did with 'base_search_strategy.py' in ray_pipeline
 class BaseTransformer:
     """
     Base class for all feature transformers.

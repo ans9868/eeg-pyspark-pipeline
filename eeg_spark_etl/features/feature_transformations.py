@@ -14,7 +14,6 @@ except ImportError:
     # Fallback for when config_handler is not available
     UnifiedConfigHandler = None
 
-
 def transform_features(df: DataFrame, config: 'UnifiedConfigHandler', fold_idx: int = None, lpso_folds: list = None) -> tuple[DataFrame, DataFrame]:
     """
     Apply feature transformations to the DataFrame based on the config.
