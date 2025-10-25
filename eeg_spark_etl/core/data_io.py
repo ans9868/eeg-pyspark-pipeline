@@ -8,10 +8,11 @@ across the EEG processing pipeline stages.
 
 from typing import Any, Dict, List, Tuple, Union, Optional
 from pyspark.sql import DataFrame, SparkSession
-from pyspark.sql.functions import col
+from pyspark.sql.functions import col, rand
 import os
 import hashlib
 import json
+import shutil
 from pathlib import Path
 from pyspark.ml.functions import vector_to_array
 # Import UnifiedConfigHandler for type hints
@@ -196,6 +197,11 @@ def _validate_transformed_stage(output_dir: Path, config: 'UnifiedConfigHandler'
     # Check if transformed directory exists
     if not transformed_dir.exists():
         return False, "Transformed directory does not exist"
+    
+    # Check for top-level _SUCCESS flag
+    success_flag = transformed_dir / "_SUCCESS"
+    if not success_flag.exists():
+        return False, "No _SUCCESS flag found in transformed directory"
     
     # Check for config hash match
     if not validate_stage_hash(output_dir, "transformed", config):
@@ -769,7 +775,7 @@ def get_preferred_stage(available_stages: Dict[str, Dict[str, Any]], prefer_tran
 # safe_parquet_write and save_transformed_data called from process_subjects.py  
 # ========================================
 
-def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame"):
+def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame", shuffle_data: bool = False):
     """
     Safely write DataFrame to Parquet with complete directory cleanup.
     
@@ -780,8 +786,15 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
         df: DataFrame to save
         output_path: Path to save the parquet files
         description: Description for logging
+        shuffle_data: Whether to shuffle the data before saving
     """
     output_path_obj = Path(output_path)
+    
+    # Apply shuffling if enabled
+    if shuffle_data:
+        print(f"   🔀 Shuffling {description} data...")
+        df = df.orderBy(rand())
+        print(f"   ✅ Data shuffled successfully")
     
     # # Manually remove the entire directory if it exists
     # if output_path_obj.exists():
@@ -894,12 +907,12 @@ def save_transformed_data(
             # Save train data
             if transformed_train_df is not None:
                 transformed_train_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_train_parquet")
-                safe_parquet_write(transformed_train_df, str(train_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} train data")
+                safe_parquet_write(transformed_train_df, str(train_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} train data", config.shuffle_transformed_data)
             
             # Save test data
             if transformed_test_df is not None:
                 transformed_test_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
-                safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data")
+                safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data", config.shuffle_transformed_data)
             
         elif fold_info and fold_info.get('is_lpso_combined'):
             # LPSO combined: Skip saving combined directory to prevent data leakage
@@ -931,12 +944,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_train_test_split_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "train/test split train features")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "train/test split train features", config.shuffle_transformed_data)
         
         # Save test data
         if transformed_test_df is not None:
             transformed_test_df.rdd.setName("save_train_test_split_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "train/test split test features")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "train/test split test features", config.shuffle_transformed_data)
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -963,12 +976,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_within_subject_split_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "within-subject split train features")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "within-subject split train features", config.shuffle_transformed_data)
         
         # Save test data
         if transformed_test_df is not None:
             transformed_test_df.rdd.setName("save_within_subject_split_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "within-subject split test features")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "within-subject split test features", config.shuffle_transformed_data)
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -1003,12 +1016,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_all_data_together_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features")
+            safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features", config.shuffle_transformed_data)
         
         # Save test data if intra-split was performed
         if has_intra_split:
             transformed_test_df.rdd.setName("save_all_data_together_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "all data together test features")
+            safe_parquet_write(transformed_test_df, str(test_data_path), "all data together test features", config.shuffle_transformed_data)
             print("   ✅ Successfully saved split test data")
         else:
             print("   ℹ️  Test data directory left empty (no intra-split configured)")
@@ -1031,6 +1044,11 @@ def save_transformed_data(
             print("   📋 Test data preview:")
             transformed_test_df.rdd.setName("transformed_test_features")
             transformed_test_df.show(MAX_TO_SHOW_INTERMEDIATE_RESULTS)
+    
+    # Create top-level _SUCCESS flag for transformed stage
+    transformed_success_flag = output_dir / "transformed" / "_SUCCESS"
+    transformed_success_flag.touch()
+    print("   📋 _SUCCESS flag created for transformed stage")
 
 
 
@@ -1086,3 +1104,152 @@ def config_matches(output_dir: Path, stage: str, config: 'UnifiedConfigHandler',
         True if hash matches, False otherwise
     """
     return validate_stage_hash(output_dir, stage, config)
+
+
+# ========================================
+# CROSS-EXPERIMENT DATA REUSE WITH HARD LINKS
+# ========================================
+
+def check_and_setup_transformed_data_reuse(
+    output_dir: Path, 
+    config: 'UnifiedConfigHandler'
+) -> Tuple[bool, str]:
+    """
+    Check for transformed data reuse across experiments using hard links.
+    
+    This function:
+    1. Checks if current experiment already has valid transformed data
+    2. If not, looks for matching experiments with compatible data
+    3. Creates hard links to reuse data across experiments
+    
+    Args:
+        output_dir: Current experiment output directory
+        config: Current experiment configuration
+        
+    Returns:
+        Tuple of (can_reuse, reason)
+    """
+    
+    # Step 1: Check if current experiment already has valid transformed data
+    can_reuse_current, reason_current = check_stage_reuse(
+        output_dir, "transformed", config, "Yes"
+    )
+    
+    if can_reuse_current:
+        print(f"✅ Current experiment has valid data: {reason_current}")
+        return True, reason_current
+    
+    print("❌ Current experiment has no valid transformed data")
+    print("🔍 Looking for cross-experiment reuse...")
+    
+    # Step 2: Look for matching experiments
+    base_data_dir = output_dir.parent
+    matching_experiments = _find_matching_experiments_for_reuse(base_data_dir, config)
+    
+    if not matching_experiments:
+        return False, "No matching experiments found with compatible transformed data"
+    
+    # Step 3: Use the most recent matching experiment
+    source_experiment = max(matching_experiments, key=lambda p: p.stat().st_mtime)
+    
+    print(f"✅ Found matching experiment: {source_experiment.name}")
+    print(f"   📁 Source: {source_experiment}")
+    print(f"   📁 Target: {output_dir}")
+    
+    # Step 4: Create hard links
+    success, message = _create_hard_link_reuse(
+        source_experiment, 
+        output_dir, 
+        "transformed"
+    )
+    
+    if success:
+        return True, f"Hard linked from {source_experiment.name}: {message}"
+    else:
+        return False, f"Failed to create hard links: {message}"
+
+
+def _find_matching_experiments_for_reuse(base_data_dir: Path, config: 'UnifiedConfigHandler') -> List[Path]:
+    """Find experiments with matching transformed data that can be hard linked"""
+    
+    matching_experiments = []
+    current_hash = generate_stage_hash(config, "transformed")
+    
+    print(f"🔍 Looking for experiments with hash: {current_hash[:8]}...")
+    
+    for experiment_dir in base_data_dir.iterdir():
+        if experiment_dir.is_dir() and experiment_dir.name != config.project_name:
+            transformed_dir = experiment_dir / "transformed"
+            hash_file = transformed_dir / ".config_hash.txt"
+            
+            if hash_file.exists():
+                saved_hash = hash_file.read_text().strip()
+                
+                if saved_hash == current_hash:
+                    # Check if data is complete and valid
+                    if _validate_transformed_stage(transformed_dir, config):
+                        matching_experiments.append(experiment_dir)
+                        print(f"   ✅ Found match: {experiment_dir.name}")
+    
+    return matching_experiments
+
+
+def _create_hard_link_reuse(
+    source_experiment_dir: Path, 
+    target_experiment_dir: Path, 
+    stage: str
+) -> Tuple[bool, str]:
+    """Create hard links for true data sharing (same inode) - handles complex directory structures"""
+    
+    source_dir = source_experiment_dir / stage
+    target_dir = target_experiment_dir / stage
+    
+    if not source_dir.exists():
+        return False, f"Source directory does not exist: {source_dir}"
+    
+    # Create target directory structure
+    target_dir.mkdir(parents=True, exist_ok=True)
+    
+    linked_files = 0
+    total_size = 0
+    
+    print(f"🔗 Creating hard links from {source_dir} to {target_dir}")
+    print(f"   📁 Recursively linking all files and directories...")
+    
+    # Recursively create hard links for all files (not just parquet)
+    for source_file in source_dir.rglob("*"):
+        if source_file.is_file():
+            relative_path = source_file.relative_to(source_dir)
+            target_file = target_dir / relative_path
+            
+            # Create parent directories
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            
+            # Create hard link (same inode!)
+            target_file.hardlink_to(source_file)
+            linked_files += 1
+            total_size += source_file.stat().st_size
+            
+            print(f"   🔗 {relative_path}")
+    
+    # Copy metadata files (not hard linked) - these are usually hidden files
+    for meta_file in source_dir.rglob(".*"):
+        if meta_file.is_file():
+            relative_path = meta_file.relative_to(source_dir)
+            target_meta_file = target_dir / relative_path
+            
+            # Check if target file already exists (from hard linking)
+            if not target_meta_file.exists():
+                target_meta_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(meta_file, target_meta_file)
+                print(f"   📋 {relative_path}")
+            else:
+                print(f"   🔗 {relative_path} (already hard linked)")
+    
+    # Create _SUCCESS flag if it doesn't exist
+    success_flag = target_dir / "_SUCCESS"
+    if not success_flag.exists():
+        success_flag.touch()
+        print(f"   📋 _SUCCESS")
+    
+    return True, f"Created {linked_files} hard links ({total_size/1e9:.2f}GB shared)"

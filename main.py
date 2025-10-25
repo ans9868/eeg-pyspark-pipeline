@@ -212,6 +212,24 @@ def main() -> None:
             )
     else:
         print("🔄 Reuse not enabled - proceeding with processing...")
+    
+    # Check for cross-experiment data reuse (after standard reuse check)
+    if config_handler.reuse_transformed_across_experiments:
+        print("\n🔍 CROSS-EXPERIMENT DATA REUSE CHECK")
+        print("=" * 50)
+        
+        from eeg_spark_etl.core.data_io import check_and_setup_transformed_data_reuse
+        
+        can_reuse, reason = check_and_setup_transformed_data_reuse(output_dir, config_handler)
+        
+        if can_reuse:
+            print(f"✅ Cross-experiment reuse successful: {reason}")
+            print("🎯 Transformed data ready - pipeline completed! 🎯 🎯 🎯")
+            print("   No processing needed, final output is ready.")
+            return
+        
+        print(f"❌ No reusable data found: {reason}")
+        print("🔄 Proceeding with fresh transformation...")
 
     # 7. SPARK PROCESSING EXECUTION
     print("\n🚀 Initializing Spark and processing subjects...")
