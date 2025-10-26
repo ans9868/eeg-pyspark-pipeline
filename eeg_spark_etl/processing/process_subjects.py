@@ -360,12 +360,12 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         if use_config_handler:
             use_lpso: bool = config_handler.uses_lpso
             lpso_folds: List[List[str]] = config_handler.lpso_folds or []
-            lpso_metadata: Dict[str, Any] = config_handler.get_data_leakage_prevention_config().get('lpso_metadata', {})
+            lpso_metadata: Dict[str, Any] = config_handler.get_data_transformation_strategy_config().get('lpso_metadata', {})
         else:
             # Legacy dict access
-            use_lpso: bool = config.get('data_leakage_prevention', {}).get('use_lpso', False)
-            lpso_folds: List[List[str]] = config.get('data_leakage_prevention', {}).get('lpso_folds', [])
-            lpso_metadata: Dict[str, Any] = config.get('data_leakage_prevention', {}).get('lpso_metadata', {})
+            use_lpso: bool = config.get('data_transformation_strategy', {}).get('use_lpso', False)
+            lpso_folds: List[List[str]] = config.get('data_transformation_strategy', {}).get('lpso_folds', [])
+            lpso_metadata: Dict[str, Any] = config.get('data_transformation_strategy', {}).get('lpso_metadata', {})
 
         if use_lpso:
             print("🎯 LPSO (Leave-P-Subjects-Out) processing enabled...")
@@ -404,14 +404,14 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 
                 # Create temporary config for this fold
                 fold_config = config.copy()
-                fold_config['data_leakage_prevention'] = config['data_leakage_prevention'].copy()
-                fold_config['data_leakage_prevention']['test_subjects_paths'] = test_subject_paths
-                fold_config['data_leakage_prevention']['strategy'] = "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)"
-                fold_config['data_leakage_prevention']['single_split_method'] = "Manually select test subjects and provide full paths"
+                fold_config['data_transformation_strategy'] = config['data_transformation_strategy'].copy()
+                fold_config['data_transformation_strategy']['test_subjects_paths'] = test_subject_paths
+                fold_config['data_transformation_strategy']['strategy'] = "1 test/1 train split (inter subject split) with transforms applied to training set only (faster, single split)"
+                fold_config['data_transformation_strategy']['single_split_method'] = "Manually select test subjects and provide full paths"
                 
                 # Pass through leaky_lpso flag if it exists
-                if 'leaky_lpso' in config.get('data_leakage_prevention', {}):
-                    fold_config['data_leakage_prevention']['leaky_lpso'] = config['data_leakage_prevention']['leaky_lpso']
+                if 'leaky_lpso' in config.get('data_transformation_strategy', {}):
+                    fold_config['data_transformation_strategy']['leaky_lpso'] = config['data_transformation_strategy']['leaky_lpso']
                 
                 # Create a new UnifiedConfigHandler with the modified config
                 from config_handler import UnifiedConfigHandler
@@ -594,7 +594,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     
     # Add LPSO information if used
     if transform_features_flag != 'None' and use_lpso:
-        lpso_metadata = config_handler.get_data_leakage_prevention_config().get('lpso_metadata', {})
+        lpso_metadata = config_handler.get_data_transformation_strategy_config().get('lpso_metadata', {})
         total_folds = lpso_metadata.get('total_folds', 'unknown')
         subjects_per_group = lpso_metadata.get('subjects_per_group', 'unknown')
         print(f"   🎯 LPSO processing: {total_folds} folds, {subjects_per_group} subjects per group")

@@ -166,14 +166,28 @@ def main() -> None:
         print(f"❌ Configuration validation failed: {e}")
         return
 
-    # 4. DATA ACCESSIBILITY CHECK
+    # 4. CONFIGURATION SUMMARY
+    print("\n📋 Configuration Summary:")
+    print(f"   Strategy: {config_handler.data_leakage_strategy}")
+    print(f"   Project: {config_handler.project_name}")
+    print(f"   Output: {config_handler.output_dir}")
+    
+    # Show train-tune-test mode if enabled
+    if config_handler.train_tune_test_mode:
+        print(f"   🎯 Train-Tune-Test Mode: ENABLED")
+        print(f"      Test subjects will be split into group-balanced sections")
+        print(f"      Ray will rotate sections for hyperparameter tuning vs testing")
+    else:
+        print(f"   📊 Train-Tune-Test Mode: Disabled (standard LPSO)")
+
+    # 5. DATA ACCESSIBILITY CHECK
     if not check_mounted_data(config_handler):
         print(
             "Error: Some data paths are not accessible. Please check the configuration."
         )
         return
 
-    # 5. OUTPUT DIRECTORY SETUP
+    # 6. OUTPUT DIRECTORY SETUP
     print("\n🔄 Setting up output directory structure...")
 
     # Create output directory structure using config handler
@@ -191,7 +205,7 @@ def main() -> None:
     # Copy config file to output directory for record keeping
     copy_config_to_output(args.config, output_path)
 
-    # 6. DATA REUSE VALIDATION
+    # 7. DATA REUSE VALIDATION
     output_dir: Path = Path(output_path)
 
     # Check if transformed data already exists using robust checking

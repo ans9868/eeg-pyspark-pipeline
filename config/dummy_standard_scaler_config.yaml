@@ -58,7 +58,7 @@ feature_transformation:
   standard_scaler_with_std: true     # Scale to unit standard deviation
   synthetic: "None"
 
-data_leakage_prevention:
+data_transformation_strategy:
   strategy: "1 test/1 train split with transforms applied to training set only"
   single_split_method: "Manually select test subjects and provide full paths"
   test_subjects_count: 2

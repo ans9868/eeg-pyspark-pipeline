@@ -79,7 +79,7 @@ class TrainTestSplitManager:
         # Check for Transform all data together strategy
         if 'Transform all data together' in strategy:
             # Check if optional intra_test_train_split is configured
-            dlp_config = self.config.get_data_leakage_prevention_config()
+            dlp_config = self.config.get_data_transformation_strategy_config()
             if 'intra_test_train_split' in dlp_config:
                 print("🎯 Transform all data together with optional intra-test-train split detected")
                 print("   Transformers will fit on all data, then split for evaluation")
@@ -96,9 +96,9 @@ class TrainTestSplitManager:
         if '1 test/1 train split' in strategy:
             if self.use_config_handler:
                 # For config handler, we need to get the raw config for legacy function
-                data_leakage_config = self.config.get_data_leakage_prevention_config()
+                data_leakage_config = self.config.get_data_transformation_strategy_config()
             else:
-                data_leakage_config = self.config.get('data_leakage_prevention', {})
+                data_leakage_config = self.config.get('data_transformation_strategy', {})
             self._parse_single_split_config(data_leakage_config)
         elif 'LPSO (Leave-P-Subjects-Out)' in strategy:
             print("🎯 LPSO strategy detected - split handling will be managed by process_subjects.py")

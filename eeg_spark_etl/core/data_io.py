@@ -46,13 +46,13 @@ def generate_stage_hash(config: 'UnifiedConfigHandler', stage: str) -> str:
             config.get_feature_extraction_config()
         ]
     elif stage == "transformed":
-        # Use: data_input + preprocessing + feature_extraction + feature_transformation + data_leakage_prevention
+        # Use: data_input + preprocessing + feature_extraction + feature_transformation + data_transformation_strategy
         configs = [
             config.get_data_input_config(),
             config.get_preprocessing_config(),
             config.get_feature_extraction_config(),
             config.get_feature_transformation_config(),
-            config.get_data_leakage_prevention_config()
+            config.get_data_transformation_strategy_config()
         ]
     else:
         raise ValueError(f"Unknown stage: {stage}")
@@ -262,23 +262,48 @@ def _validate_lpso_transformed(transformed_dir: Path, config: 'UnifiedConfigHand
             else:
                 # Check for _SUCCESS flags
                 train_success_flag = train_data_dir / "_SUCCESS"
-                test_success_flag = test_data_dir / "_SUCCESS"
                 
                 if not train_success_flag.exists():
                     missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in train_data)")
-                elif not test_success_flag.exists():
-                    missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in test_data)")
                 else:
-                    # Count parquet files
+                    # Count train parquet files
                     train_parquet_files = list(train_data_dir.glob("*.parquet"))
-                    test_parquet_files = list(test_data_dir.glob("*.parquet"))
                     
                     if not train_parquet_files:
                         missing_folds.append(f"{fold_dir_name} (no train parquet files)")
-                    elif not test_parquet_files:
-                        missing_folds.append(f"{fold_dir_name} (no test parquet files)")
                     else:
-                        total_parquet_files += len(train_parquet_files) + len(test_parquet_files)
+                        total_parquet_files += len(train_parquet_files)
+                        
+                        # Check test data based on mode
+                        if config.train_tune_test_mode:
+                            # Train-tune-test mode: check for section directories
+                            section_dirs = [d for d in test_data_dir.iterdir() if d.is_dir() and d.name.startswith('sub-')]
+                            
+                            if len(section_dirs) < 2:
+                                missing_folds.append(f"{fold_dir_name} (train-tune-test mode: need at least 2 section directories)")
+                            else:
+                                # Check each section directory
+                                for section_dir in section_dirs:
+                                    section_success_flag = section_dir / "_SUCCESS"
+                                    section_parquet_files = list(section_dir.glob("*.parquet"))
+                                    
+                                    if not section_success_flag.exists():
+                                        missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in {section_dir.name})")
+                                    elif not section_parquet_files:
+                                        missing_folds.append(f"{fold_dir_name} (no parquet files in {section_dir.name})")
+                                    else:
+                                        total_parquet_files += len(section_parquet_files)
+                        else:
+                            # Standard LPSO mode: check for test_data directory
+                            test_success_flag = test_data_dir / "_SUCCESS"
+                            test_parquet_files = list(test_data_dir.glob("*.parquet"))
+                            
+                            if not test_success_flag.exists():
+                                missing_folds.append(f"{fold_dir_name} (no _SUCCESS flag in test_data)")
+                            elif not test_parquet_files:
+                                missing_folds.append(f"{fold_dir_name} (no test parquet files)")
+                            else:
+                                total_parquet_files += len(test_parquet_files)
     
     if missing_folds:
         return False, f"Missing LPSO fold directories or incomplete data: {', '.join(missing_folds)}"
@@ -911,8 +936,13 @@ def save_transformed_data(
             
             # Save test data
             if transformed_test_df is not None:
-                transformed_test_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
-                safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data", config.shuffle_transformed_data)
+                if config.train_tune_test_mode:
+                    # Train-tune-test mode: split test data into sections
+                    _save_train_tune_test_sections(transformed_test_df, test_data_path, test_subject_ids, fold_info, config)
+                else:
+                    # Standard LPSO mode (existing logic)
+                    transformed_test_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
+                    safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data", config.shuffle_transformed_data)
             
         elif fold_info and fold_info.get('is_lpso_combined'):
             # LPSO combined: Skip saving combined directory to prevent data leakage
@@ -985,7 +1015,7 @@ def save_transformed_data(
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
-        transformed_keys: List[str] = ["feature_transformation", "feature_extraction", "data_leakage_prevention"]
+        transformed_keys: List[str] = ["feature_transformation", "feature_extraction", "data_transformation_strategy"]
         save_stage_hash(output_dir, "transformed", config)
         
         print("   ✅ Successfully saved within-subject split transformed features!")
@@ -1253,3 +1283,83 @@ def _create_hard_link_reuse(
         print(f"   📋 _SUCCESS")
     
     return True, f"Created {linked_files} hard links ({total_size/1e9:.2f}GB shared)"
+
+
+def _save_train_tune_test_sections(test_df: DataFrame, test_data_path: Path, test_subject_ids: List[int], fold_info: Dict, config: 'UnifiedConfigHandler') -> None:
+    """Save test data split into train-tune-test sections."""
+    from pyspark.sql.functions import col
+    
+    print(f"   🎯 Train-tune-test mode: Creating group-balanced sections")
+    
+    # Get group information from config
+    groups = config.raw_config.get("data_input", {}).get("groups", {})
+    
+    # Create subject to group mapping
+    subject_to_group = {}
+    for group_name, group_paths in groups.items():
+        for path in group_paths:
+            from eeg_spark_etl.utils import extract_subject_id
+            subject_id = extract_subject_id(path)
+            if subject_id in test_subject_ids:
+                subject_to_group[subject_id] = group_name
+    
+    # Create balanced sections
+    section_1_subjects, section_2_subjects = _create_balanced_sections(test_subject_ids, subject_to_group, config)
+    
+    # Create section directories
+    section_1_name = "_".join(f"sub-{sid}" for sid in sorted(section_1_subjects))
+    section_2_name = "_".join(f"sub-{sid}" for sid in sorted(section_2_subjects))
+    
+    section_1_path = test_data_path / section_1_name
+    section_2_path = test_data_path / section_2_name
+    section_1_path.mkdir(parents=True, exist_ok=True)
+    section_2_path.mkdir(parents=True, exist_ok=True)
+    
+    # Save section data
+    section_1_df = test_df.filter(col("SubjectID").isin(section_1_subjects))
+    section_1_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_section_1_parquet")
+    safe_parquet_write(section_1_df, str(section_1_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 1 data", config.shuffle_transformed_data)
+    
+    section_2_df = test_df.filter(col("SubjectID").isin(section_2_subjects))
+    section_2_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_section_2_parquet")
+    safe_parquet_write(section_2_df, str(section_2_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 2 data", config.shuffle_transformed_data)
+    
+    # Create _SUCCESS flags
+    (section_1_path / "_SUCCESS").touch()
+    (section_2_path / "_SUCCESS").touch()
+    
+    print(f"      🎯 Section 1: {section_1_name} (subjects: {section_1_subjects})")
+    print(f"      📊 Section 2: {section_2_name} (subjects: {section_2_subjects})")
+
+
+def _create_balanced_sections(test_subject_ids: List[int], subject_to_group: Dict[int, str], config: 'UnifiedConfigHandler') -> Tuple[List[int], List[int]]:
+    """Create group-balanced sections for train-tune-test mode."""
+    import random
+    
+    # Group subjects by their group
+    groups = {}
+    for subject_id in test_subject_ids:
+        group_name = subject_to_group.get(subject_id, 'unknown')
+        if group_name not in groups:
+            groups[group_name] = []
+        groups[group_name].append(subject_id)
+    
+    # Create balanced sections
+    section_1_subjects = []
+    section_2_subjects = []
+    
+    # Use config random seed for reproducibility
+    random_seed = config.raw_config.get("data_input", {}).get("random_seed", 42)
+    random.seed(random_seed)
+    
+    for group_name, subjects in groups.items():
+        # Shuffle subjects within each group
+        shuffled_subjects = subjects.copy()
+        random.shuffle(shuffled_subjects)
+        
+        # Split subjects from this group between sections
+        mid_point = len(shuffled_subjects) // 2
+        section_1_subjects.extend(shuffled_subjects[:mid_point])
+        section_2_subjects.extend(shuffled_subjects[mid_point:])
+    
+    return section_1_subjects, section_2_subjects

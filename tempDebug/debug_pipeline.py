@@ -71,7 +71,7 @@ def test_all_together_strategy(spark, test_data):
     
     # Create config for transform-all-together strategy
     config_dict = {
-        'data_leakage_prevention': {
+        'data_transformation_strategy': {
             'strategy': 'transform_all_together'
         },
         'intra_test_train_split': {

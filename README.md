@@ -115,7 +115,7 @@ eeg-pyspark-pipeline/
 
 ### **Data Leakage Prevention**
 ```yaml
-data_leakage_prevention:
+data_transformation_strategy:
   strategy: "LPSO (Leave-P-Subjects-Out)"
   lpso_folds:
     - ["/data/control/sub-001_eeg.set"]

@@ -1,4 +1,4 @@
-data_leakage_prevention:
+data_transformation_strategy:
   strategy: transform_all_together
 
 intra_test_train_split:
