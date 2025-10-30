@@ -83,8 +83,10 @@ class Log1pTransformer(BaseTransformer):
                 # Extract clean subject IDs from the split manager (remove file extensions)
                 clean_train_subjects = []
                 for subject in train_subjects:
+                    # Convert to string if it's an integer (subject ID number)
+                    subject_str = str(subject)
                     # Remove common EEG file extensions to match DataFrame SubjectID format
-                    clean_subject = subject.replace('_eeg.set', '').replace('.set', '').replace('.fif', '')
+                    clean_subject = subject_str.replace('_eeg.set', '').replace('.set', '').replace('.fif', '')
                     # Extract just the subject ID part (e.g., sub-001 from sub-001_task-eyesclosed_eeg.set)
                     if '_task-' in clean_subject:
                         clean_subject = clean_subject.split('_task-')[0]
