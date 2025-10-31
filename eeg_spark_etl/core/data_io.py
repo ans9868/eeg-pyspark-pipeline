@@ -800,7 +800,7 @@ def get_preferred_stage(available_stages: Dict[str, Dict[str, Any]], prefer_tran
 # safe_parquet_write and save_transformed_data called from process_subjects.py  
 # ========================================
 
-def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame", shuffle_data: bool = False):
+def safe_parquet_write(df: DataFrame, output_path: str, description: str = "DataFrame", shuffle_data: bool = False, random_seed: Optional[int] = None):
     """
     Safely write DataFrame to Parquet with complete directory cleanup.
     
@@ -812,14 +812,23 @@ def safe_parquet_write(df: DataFrame, output_path: str, description: str = "Data
         output_path: Path to save the parquet files
         description: Description for logging
         shuffle_data: Whether to shuffle the data before saving
+        random_seed: Optional seed for deterministic shuffling (default: None)
+                     If None and shuffle_data=True, shuffling will be non-deterministic
     """
     output_path_obj = Path(output_path)
     
     # Apply shuffling if enabled
     if shuffle_data:
         print(f"   🔀 Shuffling {description} data...")
-        df = df.orderBy(rand())
-        print(f"   ✅ Data shuffled successfully")
+        # ✅ FIX: Use seed for deterministic shuffling
+        if random_seed is not None:
+            df = df.orderBy(rand(seed=random_seed))
+            print(f"   ✅ Data shuffled successfully (seed={random_seed} for reproducibility)")
+        else:
+            # Fallback to non-deterministic if seed not provided (backward compatibility)
+            print(f"   ⚠️  Warning: Shuffling without seed - results will be non-deterministic!")
+            df = df.orderBy(rand())
+            print(f"   ✅ Data shuffled successfully")
     
     # # Manually remove the entire directory if it exists
     # if output_path_obj.exists():
@@ -866,6 +875,19 @@ def save_transformed_data(
         save_transformed_flag = config.get('data_input', {}).get('save_transformed', 'No') == 'Yes'
 
     save_transformed: str = "Yes" if save_transformed_flag else "No"
+    
+    # Get random_seed from config for deterministic shuffling (if shuffle enabled)
+    if hasattr(config, 'global_random_seed'):
+        # UnifiedConfigHandler
+        random_seed = config.global_random_seed
+    elif hasattr(config, 'raw_config'):
+        # UnifiedConfigHandler via raw_config
+        random_seed = config.raw_config.get("project", {}).get("random_seed", 42)
+    elif isinstance(config, dict):
+        # Legacy dict format
+        random_seed = config.get("project", {}).get("random_seed", 42)
+    else:
+        random_seed = 42  # Fallback
     
     if save_transformed != "Yes":
         print("⚠️  SAVE NOT CONFIGURED - Skipping save of transformed features")
@@ -932,7 +954,7 @@ def save_transformed_data(
             # Save train data
             if transformed_train_df is not None:
                 transformed_train_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_train_parquet")
-                safe_parquet_write(transformed_train_df, str(train_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} train data", config.shuffle_transformed_data)
+                safe_parquet_write(transformed_train_df, str(train_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} train data", config.shuffle_transformed_data, random_seed=random_seed)
             
             # Save test data
             if transformed_test_df is not None:
@@ -942,7 +964,7 @@ def save_transformed_data(
                 else:
                     # Standard LPSO mode (existing logic)
                     transformed_test_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_test_parquet")
-                    safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data", config.shuffle_transformed_data)
+                    safe_parquet_write(transformed_test_df, str(test_data_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} test data", config.shuffle_transformed_data, random_seed=random_seed)
             
         elif fold_info and fold_info.get('is_lpso_combined'):
             # LPSO combined: Skip saving combined directory to prevent data leakage
@@ -974,12 +996,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_train_test_split_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "train/test split train features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_train_df, str(train_data_path), "train/test split train features", config.shuffle_transformed_data, random_seed=random_seed)
         
         # Save test data
         if transformed_test_df is not None:
             transformed_test_df.rdd.setName("save_train_test_split_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "train/test split test features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_test_df, str(test_data_path), "train/test split test features", config.shuffle_transformed_data, random_seed=random_seed)
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -1006,12 +1028,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_within_subject_split_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "within-subject split train features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_train_df, str(train_data_path), "within-subject split train features", config.shuffle_transformed_data, random_seed=random_seed)
         
         # Save test data
         if transformed_test_df is not None:
             transformed_test_df.rdd.setName("save_within_subject_split_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "within-subject split test features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_test_df, str(test_data_path), "within-subject split test features", config.shuffle_transformed_data, random_seed=random_seed)
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -1046,12 +1068,12 @@ def save_transformed_data(
         # Save train data
         if transformed_train_df is not None:
             transformed_train_df.rdd.setName("save_all_data_together_train_features_parquet")
-            safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_train_df, str(train_data_path), "all data together train features", config.shuffle_transformed_data, random_seed=random_seed)
         
         # Save test data if intra-split was performed
         if has_intra_split:
             transformed_test_df.rdd.setName("save_all_data_together_test_features_parquet")
-            safe_parquet_write(transformed_test_df, str(test_data_path), "all data together test features", config.shuffle_transformed_data)
+            safe_parquet_write(transformed_test_df, str(test_data_path), "all data together test features", config.shuffle_transformed_data, random_seed=random_seed)
             print("   ✅ Successfully saved split test data")
         else:
             print("   ℹ️  Test data directory left empty (no intra-split configured)")
@@ -1315,14 +1337,27 @@ def _save_train_tune_test_sections(test_df: DataFrame, test_data_path: Path, tes
     section_1_path.mkdir(parents=True, exist_ok=True)
     section_2_path.mkdir(parents=True, exist_ok=True)
     
+    # ✅ FIX: Get random_seed from config for deterministic shuffling (if shuffle enabled)
+    if hasattr(config, 'global_random_seed'):
+        # UnifiedConfigHandler
+        random_seed = config.global_random_seed
+    elif hasattr(config, 'raw_config'):
+        # UnifiedConfigHandler via raw_config
+        random_seed = config.raw_config.get("project", {}).get("random_seed", 42)
+    elif isinstance(config, dict):
+        # Legacy dict format
+        random_seed = config.get("project", {}).get("random_seed", 42)
+    else:
+        random_seed = 42  # Fallback
+    
     # Save section data
     section_1_df = test_df.filter(col("SubjectID").isin(section_1_subjects))
     section_1_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_section_1_parquet")
-    safe_parquet_write(section_1_df, str(section_1_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 1 data", config.shuffle_transformed_data)
+    safe_parquet_write(section_1_df, str(section_1_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 1 data", config.shuffle_transformed_data, random_seed=random_seed)
     
     section_2_df = test_df.filter(col("SubjectID").isin(section_2_subjects))
     section_2_df.rdd.setName(f"save_lpso_fold_{fold_info.get('fold_idx', 'unknown')}_section_2_parquet")
-    safe_parquet_write(section_2_df, str(section_2_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 2 data", config.shuffle_transformed_data)
+    safe_parquet_write(section_2_df, str(section_2_path), f"LPSO fold {fold_info.get('fold_idx', 'unknown')} section 2 data", config.shuffle_transformed_data, random_seed=random_seed)
     
     # Create _SUCCESS flags
     (section_1_path / "_SUCCESS").touch()
