@@ -31,8 +31,10 @@ class ANOVA_FTestTransformer(BaseTransformer):
     - fwe: Familywise Error Rate (adjusted p-value threshold)
     
     Works with ML format using DenseVector features column.
-    Uses categorical feature type for ANOVA F-test (features treated as categorical variables).
-    Uses categorical labels for feature selection (before one-hot encoding).
+    Statistical Test Selection (based on PySpark's UnivariateFeatureSelector):
+    - featureType='continuous' + labelType='categorical' → ANOVA F-test (f_classif from sklearn)
+    - featureType='continuous' + labelType='continuous' → F-value (f_regression from sklearn)
+    - featureType='categorical' + labelType='categorical' → Chi-square test (chi2 from sklearn)
     
     ANOVA Target Label Column Configuration:
     - Uses the column specified in config.anova_label_column
@@ -47,7 +49,8 @@ class ANOVA_FTestTransformer(BaseTransformer):
     Special Handling:
     - For SubjectID fingerprinting: Creates temporary 'temp_subject_id' column (SubjectID_Group)
     - Temporary column is automatically cleaned up after transformation
-    - Always uses categorical ANOVA for proper group difference analysis
+    - Feature type is automatically set to 'continuous' for continuous EEG features
+    - Label type is configurable via config.anova_label_type ('categorical' or 'continuous')
     """
     
     def __init__(self, config: 'UnifiedConfigHandler') -> None:
@@ -62,6 +65,7 @@ class ANOVA_FTestTransformer(BaseTransformer):
         self.selection_mode = None
         self.selection_threshold = None
         self.label_type = None  # Will be set from config
+        self.feature_type = None  # Will be set based on label_type
         self.target_label_column = None  # Will be set from config (e.g., "Group" or "temp_subject_id")
         self.anova_target_label_column = None  # The actual column to use for UnivariateFeatureSelector
         self.temp_column_created = False  # Track if we created temp_subject_id column
@@ -76,16 +80,27 @@ class ANOVA_FTestTransformer(BaseTransformer):
         self.selection_mode = self.config.anova_selection_mode
         self.selection_threshold = self.config.anova_selection_threshold
         
-        # self.label_type = "categorical"  # Always categorical for EEG pipeline
-        
         # Get the target label column and type from config
         self.target_label_column = self.config.anova_label_column
         self.label_type = self.config.anova_label_type
+        
+        # Set feature type based on label type to select correct statistical test
+        # From PySpark docs:
+        # - featureType='continuous' + labelType='categorical' → ANOVA F-test (f_classif)
+        # - featureType='continuous' + labelType='continuous' → F-value (f_regression)
+        # - featureType='categorical' + labelType='categorical' → Chi-square test
+        if self.label_type == 'categorical':
+            self.feature_type = 'continuous'  # For ANOVA F-test (f_classif)
+        elif self.label_type == 'continuous':
+            self.feature_type = 'continuous'  # For F-value (f_regression)
+        else:
+            raise ValueError(f"❌ Unsupported label type '{self.label_type}'. Expected 'categorical' or 'continuous'")
         
         print(f"🔧 ANOVA F-test configuration:")
         print(f"   Selection mode: {self.selection_mode}")
         print(f"   Selection threshold: {self.selection_threshold}")
         print(f"   Label type: {self.label_type}")
+        print(f"   Feature type: {self.feature_type}")
         print(f"   Target label column: {self.target_label_column}")
     
     def _validate_format(self):
@@ -191,7 +206,7 @@ class ANOVA_FTestTransformer(BaseTransformer):
         print(f"🔧 ANOVA F-test: Fitting UnivariateFeatureSelector")
         print(f"   Selection mode: {self.selection_mode}")
         print(f"   Selection threshold: {self.selection_threshold}")
-        print(f"   Feature type: categorical (ANOVA F-test)")
+        print(f"   Feature type: {self.feature_type}")
         print(f"   Label type: {self.label_type}")
         print(f"   ANOVA target label column: {self.anova_target_label_column}")
         
@@ -217,7 +232,7 @@ class ANOVA_FTestTransformer(BaseTransformer):
             outputCol="selected_features",
             labelCol=self.anova_target_label_column,  # Use the ANOVA target label column (Group or temp_subject_id)
             selectionMode=self.selection_mode
-        ).setFeatureType("categorical").setLabelType(self.label_type).setSelectionThreshold(self.selection_threshold)
+        ).setFeatureType(self.feature_type).setLabelType(self.label_type).setSelectionThreshold(self.selection_threshold)
         
         # Fit the selector on training data
         self.selector_model = selector.fit(working_df)
