@@ -125,10 +125,10 @@ class MinMaxTransformer(BaseTransformer):
         self.scaler_model = self.scaler_model.fit(train_df)
         
         # Print statistics if available
-        if hasattr(self.scaler_model, 'originalMin') and self.scaler_model.originalMin is not None:
-            print(f"   Original min values: {self.scaler_model.originalMin}")
-        if hasattr(self.scaler_model, 'originalMax') and self.scaler_model.originalMax is not None:
-            print(f"   Original max values: {self.scaler_model.originalMax}")
+        # if hasattr(self.scaler_model, 'originalMin') and self.scaler_model.originalMin is not None:
+        #     print(f"   Original min values: {self.scaler_model.originalMin}")
+        # if hasattr(self.scaler_model, 'originalMax') and self.scaler_model.originalMax is not None:
+        #     print(f"   Original max values: {self.scaler_model.originalMax}")
         
         self.is_fitted = True
         print(f"✅ MinMaxTransformer fitted using PySpark ML MinMaxScaler (range {self.feature_range})")
