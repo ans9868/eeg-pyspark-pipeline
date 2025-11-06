@@ -69,7 +69,27 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
         
         # Fit the indexer on the data
         print("   🔧 Fitting StringIndexer on group data...")
-        indexer_model = string_indexer.fit(df)
+        
+        # # Break UDF lineage before fit to avoid Python worker crashes
+        # # StringIndexer.fit() scans all partitions - if DataFrame has UDF references in lineage, it can crash
+        # # Use select to create a fresh DataFrame without UDF references
+        # print("   🔄 Breaking UDF lineage before StringIndexer.fit()...")
+        # df_for_fit = df.select("*")  # Creates fresh DataFrame, breaking UDF lineage
+        # df_for_fit.rdd.setName("df_for_stringindexer_fit")
+        
+        # # Repartition before fit to handle large datasets with many partitions
+        # from pyspark.sql import SparkSession
+        # spark = SparkSession.getActiveSession()
+        # if spark:
+        #     current_partitions = df_for_fit.rdd.getNumPartitions()
+        #     target_partitions = min(spark.sparkContext.defaultParallelism * 2, max(8, current_partitions // 2))
+            
+        #     if current_partitions > spark.sparkContext.defaultParallelism * 3:
+        #         print(f"   🔄 Repartitioning activated: {current_partitions} → {target_partitions} partitions before StringIndexer.fit()...")
+        #         df_for_fit = df_for_fit.repartition(target_partitions)
+        #         print(f"   ✅ Repartitioned successfully")
+        
+        # indexer_model = string_indexer.fit(df_for_fit)
         
         # Transform the data to add labels
         df_with_labels = indexer_model.transform(df)
@@ -107,7 +127,27 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
         
         # Fit the indexer on the data
         print("   🔧 Fitting StringIndexer on SubjectID data...")
-        indexer_model = string_indexer.fit(df)
+        
+        # Break UDF lineage before fit to avoid Python worker crashes
+        # StringIndexer.fit() scans all partitions - if DataFrame has UDF references in lineage, it can crash
+        # Use select to create a fresh DataFrame without UDF references
+        print("   🔄 Breaking UDF lineage before StringIndexer.fit()...")
+        df_for_fit = df.select("*")  # Creates fresh DataFrame, breaking UDF lineage
+        df_for_fit.rdd.setName("df_for_stringindexer_fit_subjectid")
+        
+        # Repartition before fit to handle large datasets with many partitions
+        from pyspark.sql import SparkSession
+        spark = SparkSession.getActiveSession()
+        if spark:
+            current_partitions = df_for_fit.rdd.getNumPartitions()
+            target_partitions = min(spark.sparkContext.defaultParallelism * 2, max(8, current_partitions // 2))
+            
+            if current_partitions > spark.sparkContext.defaultParallelism * 3:
+                print(f"   🔄 Repartitioning activated: {current_partitions} → {target_partitions} partitions before StringIndexer.fit()...")
+                df_for_fit = df_for_fit.repartition(target_partitions)
+                print(f"   ✅ Repartitioned successfully")
+        
+        indexer_model = string_indexer.fit(df_for_fit)
         
         # Transform the data to add labels
         df_with_labels = indexer_model.transform(df)

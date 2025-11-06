@@ -73,6 +73,15 @@ def get_spark_session(config: 'UnifiedConfigHandler') -> SparkSession:
         .config("spark.pyspark.python", "python3")
         .config("spark.pyspark.driver.python", "python3")
 
+        # Enable python fault handlers for better python tracebacks when Python workers crash
+        .config("spark.sql.execution.pyspark.udf.faulthandler.enabled", "true")
+        .config("spark.python.worker.faulthandler.enabled", "true")
+        # Enable Spark event logging for history server and debugging
+        # Note: Spark config keys use camelCase, not dots
+        .config("spark.eventLog.enabled", "true")
+        .config("spark.eventLog.dir", "/tmp/spark-events-history")
+        .config("spark.history.fs.logDirectory", "/tmp/spark-events-history")
+
         # ! Everything below here is to fix Hadoop Security and file permissions issues. 
         # ? Maybe not all of it is needed but I don't want to remove it and the whole house of cards would fall apart.
         .config("spark.hadoop.fs.permissions.umask-mode", "022")

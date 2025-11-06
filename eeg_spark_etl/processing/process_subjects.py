@@ -175,6 +175,9 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         print(f"✅ {reason_for_reuse_data}")
         try:
             processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config_handler)
+            # TODO: Future optimization - Consider repartition() here if data is heavily skewed
+            # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions)
+            # Useful when: Loaded data has uneven partition sizes or needs redistribution
             if show_intermediate_counts:
                 print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             else:
@@ -251,11 +254,37 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         processed_subjects_df = spark.sql(sql_query)
         processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
         
-        # Cache the processed DataFrame to prevent reprocessing during transformations
-        processed_subjects_df = processed_subjects_df.cache()
-        if show_intermediate_counts:
-            processed_subjects_df.rdd.setName("count_processed_subjects_features")
-            print(f"   🔒 Cached processed DataFrame with {processed_subjects_df.count()} rows")
+        # Checkpoint to break UDF lineage completely - prevents Python worker crashes in downstream operations
+        # This writes to disk and reads back, creating a fresh DataFrame with zero UDF references
+        print("   🔄 Checkpointing DataFrame to break UDF lineage...")
+        checkpoint_dir = str(output_dir / "_checkpoint_temp")
+        spark.sparkContext.setCheckpointDir(checkpoint_dir)
+        processed_subjects_df = processed_subjects_df.checkpoint()
+        processed_subjects_df.rdd.setName("checkpointed_processed_subjects")
+        # Force materialization of checkpoint (checkpoint is lazy)
+        _ = processed_subjects_df.count()  # Materialize checkpoint
+        print("   ✅ Checkpointed successfully - UDF lineage completely broken")
+        
+        # TODO: Future optimization - Consider repartition() here after UDTF processing
+        # Example: processed_subjects_df = processed_subjects_df.repartition(spark.sparkContext.defaultParallelism)
+        # Useful when: UDTF output has uneven partition sizes or needs better distribution for downstream operations
+        
+        # Check if this is an ML experiment (needs caching for transformations)
+        # Analysis experiments skip transformations, so we can skip caching to avoid UDF serialization issues
+        is_ml_for_caching = config_handler.is_ml_experiment() if use_config_handler else "ML" in config.get('project', {}).get('experiment_type', '')
+        
+        if is_ml_for_caching:
+            # Cache the processed DataFrame to prevent reprocessing during transformations
+            processed_subjects_df = processed_subjects_df.cache()
+            if show_intermediate_counts:
+                processed_subjects_df.rdd.setName("count_processed_subjects_features")
+                print(f"   🔒 Cached processed DataFrame with {processed_subjects_df.count()} rows")
+        else:
+            # For Analysis experiments: Don't cache to avoid UDF serialization issues
+            # Since transformations are skipped, we don't need to prevent reprocessing
+            if show_intermediate_counts:
+                processed_subjects_df.rdd.setName("count_processed_subjects_features")
+                print(f"   📊 Processed DataFrame with {processed_subjects_df.count()} rows (not cached - Analysis mode)")
 
     else:
         print(f"   Using existing processed subjects")
@@ -270,20 +299,29 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     # ========================================
     # STEP 2: ENCODE GROUPS TO LABELS FOR ML (GLOBAL ENCODING)
     # ========================================
-    print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML (GLOBAL ENCODING)...")
+    # Skip group encoding for Analysis (No Ray ML) experiments
+    is_ml = config_handler.is_ml_experiment() if use_config_handler else "ML" in config.get('project', {}).get('experiment_type', '')
     
-    # If we're reusing data, we need to ensure proper label encoding
-    if is_reusing_data:
-        print("   🔄 Reusing existing data - checking label encoding...")
-        # Check if we have the Group column (needed for re-encoding)
-        if "Group" not in processed_subjects_df.columns:
-            print("   ⚠️  WARNING: No Group column found in reused data!")
-            print("   🔄 Cannot re-encode labels without Group information")
-            print("   💡 Consider deleting processed_subjects directory to force fresh processing")
-        else:
-            print("   ✅ Group column found - will re-encode labels properly")
-    
-    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config_handler, show_intermediate_counts)
+    if not is_ml:
+        print("🔄 STEP 2: SKIPPING - Group encoding not needed for Analysis (No Ray ML) experiments")
+    else:
+        print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML (GLOBAL ENCODING)...")
+        
+        # If we're reusing data, we need to ensure proper label encoding
+        if is_reusing_data:
+            print("   🔄 Reusing existing data - checking label encoding...")
+            # Check if we have the Group column (needed for re-encoding)
+            if "Group" not in processed_subjects_df.columns:
+                print("   ⚠️  WARNING: No Group column found in reused data!")
+                print("   🔄 Cannot re-encode labels without Group information")
+                print("   💡 Consider deleting processed_subjects directory to force fresh processing")
+            else:
+                print("   ✅ Group column found - will re-encode labels properly")
+        
+        processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config_handler, show_intermediate_counts)
+        # TODO: Future optimization - Consider repartition() here after group encoding
+        # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions)
+        # Useful when: Group encoding changes data distribution or creates skewed partitions
     
     if show_intermediate_results:
         print(f"   Preview of processed subjects with labels:")
@@ -318,9 +356,49 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
             print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
 
-        # Save the processed subjects
-        processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
-        safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
+        # TODO: Future optimization - Consider repartition() here before saving to optimize write performance
+        # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions_for_write)
+        # Useful when: Data has many small partitions (write overhead) or very large partitions (memory pressure)
+        # Note: Current write-then-read workaround handles this, but repartition could optimize further
+
+        # Workaround for Spark serialization issue with DataFrames containing Python UDFs
+        # Only needed for Analysis (No ML) experiments without transformations
+        # When transformations are enabled, transform_features() creates new DataFrames that avoid this issue
+        # Since we skip caching for Analysis experiments, the DataFrame still has UDF references in lineage
+        # We need to break the lineage before writing to avoid serialization errors
+        if not is_ml and transform_features_flag == 'None':
+            print("   🔄 Analysis experiment without transformations - applying Spark serialization workaround...")
+            
+            # Use write-then-read approach to completely break Python UDF lineage
+            # This forces complete materialization and creates a fresh DataFrame with no UDF references
+            temp_write_path = str(output_dir / "_temp_break_lineage")
+            print("   🔄 Writing to temp location to break Python UDF lineage...")
+            try:
+                # Write to temp parquet - this materializes the DataFrame (executes UDFs) and writes results
+                # Use coalesce(1) to force a simpler write path that's less likely to trigger caching
+                processed_subjects_df.coalesce(1).write.mode("overwrite").parquet(temp_write_path)
+                print("   🔄 Reading back from temp location (fresh DataFrame, no UDF references)...")
+                # Read back - creates a completely new DataFrame with zero UDF references in lineage
+                df_to_save = spark.read.parquet(temp_write_path)
+                df_to_save.rdd.setName("fresh_df_no_udf_references")
+                print("   ✅ Created fresh DataFrame - Python UDF references completely removed")
+                
+                # Clean up temp directory
+                import shutil
+                shutil.rmtree(temp_write_path, ignore_errors=True)
+                print("   🧹 Cleaned up temp directory")
+            except Exception as e:
+                print(f"   ⚠️  Temp write failed: {e}")
+                print("   🔄 Falling back to direct write (may fail with UDF serialization error)...")
+                # Fallback: try direct write (might still fail, but worth trying)
+                df_to_save = processed_subjects_df
+        else:
+            # Normal path: use the DataFrame directly (transformations will handle serialization)
+            df_to_save = processed_subjects_df
+
+        # Save the DataFrame
+        df_to_save.rdd.setName("save_processed_subjects_parquet")
+        safe_parquet_write(df_to_save, str(save_processed_subjects_path), "processed subjects")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -342,6 +420,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     # ========================================
     # STEP 5: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
+    # Get transform_features_flag first
     if use_config_handler:
         transform_features_flag = config_handler.transform_features_flag
         # Handle both string and list formats
@@ -436,6 +515,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                         lpso_folds=lpso_folds
                     )
                     
+                    # TODO: Future optimization - Consider repartition() here for each LPSO fold
+                    # Example: transformed_train_df = transformed_train_df.repartition(num_partitions)
+                    # Useful when: Fold-specific transformations create skewed partitions or need optimization before saving
+                    
                     # Save this fold using the reusable function
                     fold_info = {
                         'is_lpso_fold': True,
@@ -499,6 +582,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
             transformed_df.rdd.setName("transformed_features")
             
+            # TODO: Future optimization - Consider repartition() here after union of train/test DataFrames
+            # Example: transformed_df = transformed_df.repartition(spark.sparkContext.defaultParallelism)
+            # Useful when: Union creates uneven partitions or needs redistribution for better balance
+            
             # Cache the combined DataFrame to avoid recomputation
             transformed_df = transformed_df.cache()
             
@@ -524,6 +611,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 strategy_type = 'all_data_together'
             else:
                 strategy_type = 'all_data_together'  # Default fallback
+            
+            # TODO: Future optimization - Consider repartition() here before saving transformed data
+            # Example: transformed_df = transformed_df.repartition(num_partitions_for_write)
+            # Useful when: Final transformed data needs optimization for write performance or downstream operations
             
             # Save using the reusable function
             save_transformed_data(
