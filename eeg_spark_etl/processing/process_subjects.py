@@ -189,7 +189,35 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
     else:
         print(f"⚠️  {reason_for_reuse_data}")
-        print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
+        # Check for cross-experiment reuse if flag is enabled
+        if use_config_handler and config_handler.reuse_processed_subjects_across_experiments:
+            print("\n🔍 CROSS-EXPERIMENT PROCESSED SUBJECTS REUSE CHECK")
+            print("=" * 50)
+            
+            from eeg_spark_etl.core.data_io import check_and_setup_processed_subjects_reuse
+            
+            can_reuse_cross, reason_cross = check_and_setup_processed_subjects_reuse(output_dir, config_handler)
+            
+            if can_reuse_cross:
+                print(f"✅ Cross-experiment reuse successful: {reason_cross}")
+                try:
+                    processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config_handler)
+                    if show_intermediate_counts:
+                        print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
+                    else:
+                        print(f"   ✅ Loaded existing processed subjects from cross-experiment reuse")
+                    
+                    # Skip processing and go directly to transformations
+                    print("🔄 STEP 1: SKIPPING - Using cross-experiment processed subjects data")
+                    is_reusing_data = True
+                except Exception as e:
+                    print(f"❌ Error loading cross-experiment data: {e}")
+                    print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
+            else:
+                print(f"⚠️  {reason_cross}")
+                print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
+        else:
+            print("🔄 STEP 1: PROCEEDING - Processing subjects (feature extraction)...")
 
     # ========================================
     # PROCESS SUBJECTS (if not reusing existing data) - UDTF Approach

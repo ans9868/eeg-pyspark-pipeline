@@ -27,6 +27,26 @@ except ImportError:
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1 
 
+# TODO: MOve these flags to project metadata to remove this function
+def _filter_reuse_flags_from_data_input(data_input_config: Dict) -> Dict:
+    """
+    Remove reuse/save flags from data_input config for hash calculation.
+    
+    These flags are metadata about caching behavior, not about the actual
+    data being processed, so they shouldn't affect the hash. Thinking about adding this to project metadata.
+    """
+    reuse_flags_to_exclude = {
+        'reuse_processed_subjects',
+        'save_processed_subjects',
+        'reuse_transformed',
+        'save_transformed',
+        'reuse_transformed_across_experiments',
+        'reuse_processed_subjects_across_experiments',
+    }
+    
+    return {k: v for k, v in data_input_config.items() if k not in reuse_flags_to_exclude}
+
+
 def generate_stage_hash(config: 'UnifiedConfigHandler', stage: str) -> str:
     """
     Generate hash using proper config handler methods.
@@ -38,17 +58,20 @@ def generate_stage_hash(config: 'UnifiedConfigHandler', stage: str) -> str:
     Returns:
         SHA256 hash string
     """
+    # Get data_input config and filter out reuse flags (they're metadata, not data-affecting)
+    data_input_filtered = _filter_reuse_flags_from_data_input(config.get_data_input_config())
+    
     if stage == "processed_subjects":
         # Use: data_input + preprocessing + feature_extraction
         configs = [
-            config.get_data_input_config(),
+            data_input_filtered,
             config.get_preprocessing_config(), 
             config.get_feature_extraction_config()
         ]
     elif stage == "transformed":
         # Use: data_input + preprocessing + feature_extraction + feature_transformation + data_transformation_strategy
         configs = [
-            config.get_data_input_config(),
+            data_input_filtered,
             config.get_preprocessing_config(),
             config.get_feature_extraction_config(),
             config.get_feature_transformation_config(),
@@ -1240,6 +1263,93 @@ def _find_matching_experiments_for_reuse(base_data_dir: Path, config: 'UnifiedCo
                 if saved_hash == current_hash:
                     # Check if data is complete and valid
                     if _validate_transformed_stage(transformed_dir, config):
+                        matching_experiments.append(experiment_dir)
+                        print(f"   ✅ Found match: {experiment_dir.name}")
+    
+    return matching_experiments
+
+
+def check_and_setup_processed_subjects_reuse(
+    output_dir: Path, 
+    config: 'UnifiedConfigHandler'
+) -> Tuple[bool, str]:
+    """
+    Check for processed subjects data reuse across experiments using hard links.
+    
+    This function:
+    1. Checks if current experiment already has valid processed subjects data
+    2. If not, looks for matching experiments with compatible data
+    3. Creates hard links to reuse data across experiments
+    
+    Args:
+        output_dir: Current experiment output directory
+        config: Current experiment configuration
+        
+    Returns:
+        Tuple of (can_reuse, reason)
+    """
+    
+    # Step 1: Check if current experiment already has valid processed subjects data
+    can_reuse_current, reason_current = check_stage_reuse(
+        output_dir, "processed_subjects", config, "Yes"
+    )
+    
+    if can_reuse_current:
+        print(f"✅ Current experiment has valid data: {reason_current}")
+        return True, reason_current
+    
+    print("❌ Current experiment has no valid processed subjects data")
+    print("🔍 Looking for cross-experiment reuse...")
+    
+    # Step 2: Look for matching experiments
+    base_data_dir = output_dir.parent
+    matching_experiments = _find_matching_experiments_for_processed_subjects_reuse(base_data_dir, config)
+    
+    if not matching_experiments:
+        return False, "No matching experiments found with compatible processed subjects data"
+    
+    # Step 3: Use the most recent matching experiment
+    source_experiment = max(matching_experiments, key=lambda p: p.stat().st_mtime)
+    
+    print(f"✅ Found matching experiment: {source_experiment.name}")
+    print(f"   📁 Source: {source_experiment}")
+    print(f"   📁 Target: {output_dir}")
+    
+    # Step 4: Create hard links
+    success, message = _create_hard_link_reuse(
+        source_experiment, 
+        output_dir, 
+        "processed_subjects"
+    )
+    
+    if success:
+        return True, f"Hard linked from {source_experiment.name}: {message}"
+    else:
+        return False, f"Failed to create hard links: {message}"
+
+
+def _find_matching_experiments_for_processed_subjects_reuse(base_data_dir: Path, config: 'UnifiedConfigHandler') -> List[Path]:
+    """Find experiments with matching processed subjects data that can be hard linked"""
+    
+    matching_experiments = []
+    current_hash = generate_stage_hash(config, "processed_subjects")
+    
+    print(f"🔍 Looking for experiments with hash: {current_hash[:8]}...")
+    
+    for experiment_dir in base_data_dir.iterdir():
+        if experiment_dir.is_dir() and experiment_dir.name != config.project_name:
+            processed_subjects_dir = experiment_dir / "processed_subjects"
+            hash_file = processed_subjects_dir / ".config_hash.txt"
+            
+            if hash_file.exists():
+                saved_hash = hash_file.read_text().strip()
+                
+                if saved_hash == current_hash:
+                    # Check if data is complete and valid (_SUCCESS flag exists, parquet files exist)
+                    success_file = processed_subjects_dir / "_SUCCESS"
+                    parquet_files = list(processed_subjects_dir.glob("*.parquet"))
+                    
+                    if success_file.exists() and len(parquet_files) > 0:
                         matching_experiments.append(experiment_dir)
                         print(f"   ✅ Found match: {experiment_dir.name}")
     
