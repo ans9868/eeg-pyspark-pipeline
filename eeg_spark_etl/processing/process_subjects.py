@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from pathlib import Path
 import os
 import shutil
@@ -25,6 +25,130 @@ except ImportError:
     UnifiedConfigHandler = None
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
+
+
+def _safe_file_size_mb(file_path: str) -> float:
+    """Get file size in MB, returning 0 on errors."""
+    try:
+        return os.path.getsize(file_path) / (1024.0 * 1024.0)
+    except Exception:
+        return 0.0
+
+
+def _read_memory_info_mb() -> Dict[str, float]:
+    """
+    Read memory info from /proc/meminfo when available.
+    Returns values in MB. Missing keys default to 0.
+    """
+    mem_info = {"mem_total_mb": 0.0, "mem_available_mb": 0.0, "swap_free_mb": 0.0}
+    meminfo_path = "/proc/meminfo"
+    if not os.path.exists(meminfo_path):
+        return mem_info
+
+    try:
+        with open(meminfo_path, "r") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 2:
+                    continue
+                key = parts[0].rstrip(":")
+                value_kb = float(parts[1])
+                value_mb = value_kb / 1024.0
+                if key == "MemTotal":
+                    mem_info["mem_total_mb"] = value_mb
+                elif key == "MemAvailable":
+                    mem_info["mem_available_mb"] = value_mb
+                elif key == "SwapFree":
+                    mem_info["swap_free_mb"] = value_mb
+    except Exception:
+        # Fall back to zeros when meminfo is unavailable/unreadable.
+        return mem_info
+
+    return mem_info
+
+
+def _schedule_subject_batches_ffd(
+    subject_data: List[Tuple[str, str, str]],
+    target_batch_mb: float,
+    max_subjects_per_batch: Optional[int],
+) -> Tuple[List[List[Tuple[str, str, str]]], List[float]]:
+    """
+    Build subject batches using First-Fit Decreasing by file size.
+    Returns (batches, batch_totals_mb).
+    """
+    # Decorate with file sizes and sort large->small.
+    subject_with_sizes: List[Tuple[Tuple[str, str, str], float]] = []
+    for row in subject_data:
+        subject_with_sizes.append((row, _safe_file_size_mb(row[2])))
+    subject_with_sizes.sort(key=lambda x: x[1], reverse=True)
+
+    batches: List[List[Tuple[str, str, str]]] = []
+    batch_totals_mb: List[float] = []
+
+    for row, size_mb in subject_with_sizes:
+        placed = False
+        for i, batch in enumerate(batches):
+            within_size_budget = (batch_totals_mb[i] + size_mb) <= target_batch_mb
+            within_count_budget = (
+                True
+                if max_subjects_per_batch is None
+                else len(batch) < max_subjects_per_batch
+            )
+            if within_size_budget and within_count_budget:
+                batch.append(row)
+                batch_totals_mb[i] += size_mb
+                placed = True
+                break
+
+        if not placed:
+            # Create a new batch (singleton when oversized).
+            batches.append([row])
+            batch_totals_mb.append(size_mb)
+
+    return batches, batch_totals_mb
+
+
+def _compute_batch_target_mb(config_handler: "UnifiedConfigHandler") -> Tuple[float, Dict[str, float]]:
+    """
+    Compute target batch size in MB from config and runtime memory.
+    """
+    pyspark_cfg = config_handler.get_pyspark_config()
+
+    auto_batch_size = config_handler.auto_batch_size
+    allow_swap = config_handler.allow_swap_for_budget
+    memory_budget_percent = config_handler.memory_budget_percent
+    safety_buffer_mb = config_handler.memory_safety_buffer_mb
+
+    # Keep compatibility with older key from blueprint.
+    hard_cap_mb = float(pyspark_cfg.get("batch_target_mb", 180.0))
+
+    # Fallback to configured driver memory if /proc/meminfo unavailable.
+    driver_memory_gb = float(pyspark_cfg.get("driver_memory", 6))
+    driver_memory_mb = driver_memory_gb * 1024.0
+
+    mem_info = _read_memory_info_mb()
+    available_ram_mb = mem_info.get("mem_available_mb", 0.0) or driver_memory_mb
+    available_swap_mb = mem_info.get("swap_free_mb", 0.0) if allow_swap else 0.0
+    available_total_mb = available_ram_mb + available_swap_mb
+
+    if auto_batch_size:
+        computed_mb = (available_total_mb * (memory_budget_percent / 100.0)) - safety_buffer_mb
+        target_batch_mb = max(256.0, computed_mb)
+        if hard_cap_mb > 0:
+            target_batch_mb = min(target_batch_mb, hard_cap_mb)
+    else:
+        target_batch_mb = max(256.0, hard_cap_mb)
+
+    diagnostics = {
+        "available_ram_mb": available_ram_mb,
+        "available_swap_mb": available_swap_mb,
+        "available_total_mb": available_total_mb,
+        "memory_budget_percent": memory_budget_percent,
+        "memory_safety_buffer_mb": safety_buffer_mb,
+        "target_batch_mb": target_batch_mb,
+        "batch_target_cap_mb": hard_cap_mb,
+    }
+    return target_batch_mb, diagnostics
 
 
 
@@ -240,29 +364,89 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         
         spark.udtf.register("ProcessSubjectUDTF", ProcessSubjectUDTF)
         
-        # Create temp view for subjects (no config column needed)
-        subjects_metadata_df.createOrReplaceTempView("subjects_metadata")
-        
+        # Batching knobs (roll out gradually; avoid changing all controls at once):
+        # 1) memory_budget_percent (primary control)
+        # 2) memory_safety_buffer_mb (headroom)
+        # 3) max_subjects_per_batch (guardrail only)
+        # 4) allow_swap_for_budget (can be slow, use with caution)
+        target_batch_mb, batch_diagnostics = _compute_batch_target_mb(config_handler)
+        max_subjects_per_batch = config_handler.max_subjects_per_batch
+
+        # Build smart subject batches using file-size-aware First-Fit Decreasing.
+        batches, batch_totals_mb = _schedule_subject_batches_ffd(
+            subject_data=subject_data,
+            target_batch_mb=target_batch_mb,
+            max_subjects_per_batch=max_subjects_per_batch,
+        )
+
+        print("📦 Smart batching plan:")
+        print(f"   Auto batch size: {'Yes' if config_handler.auto_batch_size else 'No'}")
+        print(f"   Allow swap for budget: {'Yes' if config_handler.allow_swap_for_budget else 'No'}")
+        print(f"   Memory available (RAM): {batch_diagnostics['available_ram_mb']:.1f} MB")
+        if config_handler.allow_swap_for_budget:
+            print(f"   Memory available (Swap): {batch_diagnostics['available_swap_mb']:.1f} MB")
+        print(f"   Memory budget percent: {batch_diagnostics['memory_budget_percent']:.1f}%")
+        print(f"   Memory safety buffer: {batch_diagnostics['memory_safety_buffer_mb']:.1f} MB")
+        print(f"   Target batch MB: {batch_diagnostics['target_batch_mb']:.1f}")
+        print(f"   Max subjects per batch: {max_subjects_per_batch}")
+        print(f"   Planned batches: {len(batches)}")
+
+        oversized_batches = [
+            i + 1
+            for i, total_mb in enumerate(batch_totals_mb)
+            if total_mb > target_batch_mb and len(batches[i]) == 1
+        ]
+        if oversized_batches:
+            print(
+                f"   ⚠️  Oversized singleton batches: {oversized_batches} "
+                "(subject runs alone because it exceeds target budget)"
+            )
+
+        # Configure checkpoint directory once for per-batch lineage breaks.
+        checkpoint_dir = str(output_dir / "_checkpoint_temp")
+        spark.sparkContext.setCheckpointDir(checkpoint_dir)
+
+        batch_outputs: List[DataFrame] = []
         sql_query = """
         -- Process subjects using UDTF for EEG feature extraction
         -- Config is passed via wrapper function to UDTF, not as a DataFrame column
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
-        
-        # ! Execute the UDTF (ProcessSubjectUDTF) with TABLE pattern
-        # when this calls the UDTF it will call the spark workes to complete this task
-        processed_subjects_df = spark.sql(sql_query)
-        processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
-        
-        # Checkpoint to break UDF lineage completely - prevents Python worker crashes in downstream operations
-        # This writes to disk and reads back, creating a fresh DataFrame with zero UDF references
-        print("   🔄 Checkpointing DataFrame to break UDF lineage...")
-        checkpoint_dir = str(output_dir / "_checkpoint_temp")
-        spark.sparkContext.setCheckpointDir(checkpoint_dir)
+
+        for batch_index, batch_subject_rows in enumerate(batches, start=1):
+            batch_subjects_df = spark.createDataFrame(batch_subject_rows, get_subject_schema())
+            batch_partitions = max(1, min(len(batch_subject_rows), 4))
+            batch_subjects_df = batch_subjects_df.coalesce(batch_partitions)
+            batch_subjects_df.createOrReplaceTempView("subjects_metadata")
+
+            print(
+                f"   🔄 Batch {batch_index}/{len(batches)}: "
+                f"{len(batch_subject_rows)} subjects, "
+                f"~{batch_totals_mb[batch_index-1]:.1f} MB source size"
+            )
+
+            # Execute UDTF for current batch.
+            part_df = spark.sql(sql_query)
+            part_df.rdd.setName(f"processed_subjects_batch_{batch_index}")
+
+            # Break UDF lineage per batch to reduce downstream pressure.
+            part_df = part_df.checkpoint()
+            _ = part_df.count()
+            batch_outputs.append(part_df)
+
+        if not batch_outputs:
+            raise ValueError("No batch outputs were generated during subject processing")
+
+        # Combine all batches into a single DataFrame for downstream steps.
+        processed_subjects_df = batch_outputs[0]
+        for batch_df in batch_outputs[1:]:
+            processed_subjects_df = processed_subjects_df.unionByName(batch_df)
+
+        # Final checkpoint on the combined dataset.
+        print("   🔄 Checkpointing merged batch output...")
         processed_subjects_df = processed_subjects_df.checkpoint()
         processed_subjects_df.rdd.setName("checkpointed_processed_subjects")
-        # Force materialization of checkpoint (checkpoint is lazy)
-        _ = processed_subjects_df.count()  # Materialize checkpoint
+        _ = processed_subjects_df.count()
         print("   ✅ Checkpointed successfully - UDF lineage completely broken")
         
         # TODO: Future optimization - Consider repartition() here after UDTF processing
