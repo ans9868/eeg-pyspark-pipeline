@@ -18,19 +18,16 @@ RUN groupadd -g 1001 spark && \
 
 # Make sure required Spark and mne directories are writable and fix permissions
 RUN mkdir -p /opt/bitnami/spark/tmp && \
-    mkdir -p /tmp/spark-events-history && \
     mkdir -p /tmp/spark-warehouse && \
     mkdir -p /tmp/.ivy2 && \
     mkdir -p /tmp/numba_cache && \
     mkdir -p /tmp/.cache/matplotlib && \
     chown -R spark:spark /opt/bitnami/spark && \
-    chown -R spark:spark /tmp/spark-events-history && \
     chown -R spark:spark /tmp/spark-warehouse && \
     chown -R spark:spark /tmp/.ivy2 && \
     chown -R spark:spark /tmp/numba_cache && \
     chown -R spark:spark /tmp/.cache/matplotlib && \
     chmod -R 755 /opt/bitnami/spark/tmp && \
-    chmod -R 755 /tmp/spark-events-history && \
     chmod -R 755 /tmp/spark-warehouse && \
     chmod -R 755 /tmp/.ivy2 && \
     chmod -R 755 /tmp/numba_cache && \
