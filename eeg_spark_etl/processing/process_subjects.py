@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from pathlib import Path
 import os
 import shutil
@@ -25,6 +25,130 @@ except ImportError:
     UnifiedConfigHandler = None
 
 MAX_TO_SHOW_INTERMEDIATE_RESULTS = 1
+
+
+def _safe_file_size_mb(file_path: str) -> float:
+    """Get file size in MB, returning 0 on errors."""
+    try:
+        return os.path.getsize(file_path) / (1024.0 * 1024.0)
+    except Exception:
+        return 0.0
+
+
+def _read_memory_info_mb() -> Dict[str, float]:
+    """
+    Read memory info from /proc/meminfo when available.
+    Returns values in MB. Missing keys default to 0.
+    """
+    mem_info = {"mem_total_mb": 0.0, "mem_available_mb": 0.0, "swap_free_mb": 0.0}
+    meminfo_path = "/proc/meminfo"
+    if not os.path.exists(meminfo_path):
+        return mem_info
+
+    try:
+        with open(meminfo_path, "r") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 2:
+                    continue
+                key = parts[0].rstrip(":")
+                value_kb = float(parts[1])
+                value_mb = value_kb / 1024.0
+                if key == "MemTotal":
+                    mem_info["mem_total_mb"] = value_mb
+                elif key == "MemAvailable":
+                    mem_info["mem_available_mb"] = value_mb
+                elif key == "SwapFree":
+                    mem_info["swap_free_mb"] = value_mb
+    except Exception:
+        # Fall back to zeros when meminfo is unavailable/unreadable.
+        return mem_info
+
+    return mem_info
+
+
+def _schedule_subject_batches_ffd(
+    subject_data: List[Tuple[str, str, str]],
+    target_batch_mb: float,
+    max_subjects_per_batch: Optional[int],
+) -> Tuple[List[List[Tuple[str, str, str]]], List[float]]:
+    """
+    Build subject batches using First-Fit Decreasing by file size.
+    Returns (batches, batch_totals_mb).
+    """
+    # Decorate with file sizes and sort large->small.
+    subject_with_sizes: List[Tuple[Tuple[str, str, str], float]] = []
+    for row in subject_data:
+        subject_with_sizes.append((row, _safe_file_size_mb(row[2])))
+    subject_with_sizes.sort(key=lambda x: x[1], reverse=True)
+
+    batches: List[List[Tuple[str, str, str]]] = []
+    batch_totals_mb: List[float] = []
+
+    for row, size_mb in subject_with_sizes:
+        placed = False
+        for i, batch in enumerate(batches):
+            within_size_budget = (batch_totals_mb[i] + size_mb) <= target_batch_mb
+            within_count_budget = (
+                True
+                if max_subjects_per_batch is None
+                else len(batch) < max_subjects_per_batch
+            )
+            if within_size_budget and within_count_budget:
+                batch.append(row)
+                batch_totals_mb[i] += size_mb
+                placed = True
+                break
+
+        if not placed:
+            # Create a new batch (singleton when oversized).
+            batches.append([row])
+            batch_totals_mb.append(size_mb)
+
+    return batches, batch_totals_mb
+
+
+def _compute_batch_target_mb(config_handler: "UnifiedConfigHandler") -> Tuple[float, Dict[str, float]]:
+    """
+    Compute target batch size in MB from config and runtime memory.
+    """
+    pyspark_cfg = config_handler.get_pyspark_config()
+
+    auto_batch_size = config_handler.auto_batch_size
+    allow_swap = config_handler.allow_swap_for_budget
+    memory_budget_percent = config_handler.memory_budget_percent
+    safety_buffer_mb = config_handler.memory_safety_buffer_mb
+
+    # Keep compatibility with older key from blueprint.
+    hard_cap_mb = float(pyspark_cfg.get("batch_target_mb", 180.0))
+
+    # Fallback to configured driver memory if /proc/meminfo unavailable.
+    driver_memory_gb = float(pyspark_cfg.get("driver_memory", 6))
+    driver_memory_mb = driver_memory_gb * 1024.0
+
+    mem_info = _read_memory_info_mb()
+    available_ram_mb = mem_info.get("mem_available_mb", 0.0) or driver_memory_mb
+    available_swap_mb = mem_info.get("swap_free_mb", 0.0) if allow_swap else 0.0
+    available_total_mb = available_ram_mb + available_swap_mb
+
+    if auto_batch_size:
+        computed_mb = (available_total_mb * (memory_budget_percent / 100.0)) - safety_buffer_mb
+        target_batch_mb = max(256.0, computed_mb)
+        if hard_cap_mb > 0:
+            target_batch_mb = min(target_batch_mb, hard_cap_mb)
+    else:
+        target_batch_mb = max(256.0, hard_cap_mb)
+
+    diagnostics = {
+        "available_ram_mb": available_ram_mb,
+        "available_swap_mb": available_swap_mb,
+        "available_total_mb": available_total_mb,
+        "memory_budget_percent": memory_budget_percent,
+        "memory_safety_buffer_mb": safety_buffer_mb,
+        "target_batch_mb": target_batch_mb,
+        "batch_target_cap_mb": hard_cap_mb,
+    }
+    return target_batch_mb, diagnostics
 
 
 
@@ -175,6 +299,9 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         print(f"✅ {reason_for_reuse_data}")
         try:
             processed_subjects_df = load_stage_data(spark, output_dir, "processed_subjects", config_handler)
+            # TODO: Future optimization - Consider repartition() here if data is heavily skewed
+            # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions)
+            # Useful when: Loaded data has uneven partition sizes or needs redistribution
             if show_intermediate_counts:
                 print(f"   ✅ Loaded {processed_subjects_df.count()} processed subjects")
             else:
@@ -265,25 +392,111 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         
         spark.udtf.register("ProcessSubjectUDTF", ProcessSubjectUDTF)
         
-        # Create temp view for subjects (no config column needed)
-        subjects_metadata_df.createOrReplaceTempView("subjects_metadata")
-        
+        # Batching knobs (roll out gradually; avoid changing all controls at once):
+        # 1) memory_budget_percent (primary control)
+        # 2) memory_safety_buffer_mb (headroom)
+        # 3) max_subjects_per_batch (guardrail only)
+        # 4) allow_swap_for_budget (can be slow, use with caution)
+        target_batch_mb, batch_diagnostics = _compute_batch_target_mb(config_handler)
+        max_subjects_per_batch = config_handler.max_subjects_per_batch
+
+        # Build smart subject batches using file-size-aware First-Fit Decreasing.
+        batches, batch_totals_mb = _schedule_subject_batches_ffd(
+            subject_data=subject_data,
+            target_batch_mb=target_batch_mb,
+            max_subjects_per_batch=max_subjects_per_batch,
+        )
+
+        print("📦 Smart batching plan:")
+        print(f"   Auto batch size: {'Yes' if config_handler.auto_batch_size else 'No'}")
+        print(f"   Allow swap for budget: {'Yes' if config_handler.allow_swap_for_budget else 'No'}")
+        print(f"   Memory available (RAM): {batch_diagnostics['available_ram_mb']:.1f} MB")
+        if config_handler.allow_swap_for_budget:
+            print(f"   Memory available (Swap): {batch_diagnostics['available_swap_mb']:.1f} MB")
+        print(f"   Memory budget percent: {batch_diagnostics['memory_budget_percent']:.1f}%")
+        print(f"   Memory safety buffer: {batch_diagnostics['memory_safety_buffer_mb']:.1f} MB")
+        print(f"   Target batch MB: {batch_diagnostics['target_batch_mb']:.1f}")
+        print(f"   Max subjects per batch: {max_subjects_per_batch}")
+        print(f"   Planned batches: {len(batches)}")
+
+        oversized_batches = [
+            i + 1
+            for i, total_mb in enumerate(batch_totals_mb)
+            if total_mb > target_batch_mb and len(batches[i]) == 1
+        ]
+        if oversized_batches:
+            print(
+                f"   ⚠️  Oversized singleton batches: {oversized_batches} "
+                "(subject runs alone because it exceeds target budget)"
+            )
+
+        # Configure checkpoint directory once for per-batch lineage breaks.
+        checkpoint_dir = str(output_dir / "_checkpoint_temp")
+        spark.sparkContext.setCheckpointDir(checkpoint_dir)
+
+        batch_outputs: List[DataFrame] = []
         sql_query = """
         -- Process subjects using UDTF for EEG feature extraction
         -- Config is passed via wrapper function to UDTF, not as a DataFrame column
         SELECT * FROM ProcessSubjectUDTF(TABLE(subjects_metadata))
         """
+
+        for batch_index, batch_subject_rows in enumerate(batches, start=1):
+            batch_subjects_df = spark.createDataFrame(batch_subject_rows, get_subject_schema())
+            batch_partitions = max(1, min(len(batch_subject_rows), 4))
+            batch_subjects_df = batch_subjects_df.coalesce(batch_partitions)
+            batch_subjects_df.createOrReplaceTempView("subjects_metadata")
+
+            print(
+                f"   🔄 Batch {batch_index}/{len(batches)}: "
+                f"{len(batch_subject_rows)} subjects, "
+                f"~{batch_totals_mb[batch_index-1]:.1f} MB source size"
+            )
+
+            # Execute UDTF for current batch.
+            part_df = spark.sql(sql_query)
+            part_df.rdd.setName(f"processed_subjects_batch_{batch_index}")
+
+            # Break UDF lineage per batch to reduce downstream pressure.
+            part_df = part_df.checkpoint()
+            _ = part_df.count()
+            batch_outputs.append(part_df)
+
+        if not batch_outputs:
+            raise ValueError("No batch outputs were generated during subject processing")
+
+        # Combine all batches into a single DataFrame for downstream steps.
+        processed_subjects_df = batch_outputs[0]
+        for batch_df in batch_outputs[1:]:
+            processed_subjects_df = processed_subjects_df.unionByName(batch_df)
+
+        # Final checkpoint on the combined dataset.
+        print("   🔄 Checkpointing merged batch output...")
+        processed_subjects_df = processed_subjects_df.checkpoint()
+        processed_subjects_df.rdd.setName("checkpointed_processed_subjects")
+        _ = processed_subjects_df.count()
+        print("   ✅ Checkpointed successfully - UDF lineage completely broken")
         
-        # ! Execute the UDTF (ProcessSubjectUDTF) with TABLE pattern
-        # when this calls the UDTF it will call the spark workes to complete this task
-        processed_subjects_df = spark.sql(sql_query)
-        processed_subjects_df.rdd.setName("processed_subjects_udtf_from_process_subjects_py")
+        # TODO: Future optimization - Consider repartition() here after UDTF processing
+        # Example: processed_subjects_df = processed_subjects_df.repartition(spark.sparkContext.defaultParallelism)
+        # Useful when: UDTF output has uneven partition sizes or needs better distribution for downstream operations
         
-        # Cache the processed DataFrame to prevent reprocessing during transformations
-        processed_subjects_df = processed_subjects_df.cache()
-        if show_intermediate_counts:
-            processed_subjects_df.rdd.setName("count_processed_subjects_features")
-            print(f"   🔒 Cached processed DataFrame with {processed_subjects_df.count()} rows")
+        # Check if this is an ML experiment (needs caching for transformations)
+        # Analysis experiments skip transformations, so we can skip caching to avoid UDF serialization issues
+        is_ml_for_caching = config_handler.is_ml_experiment() if use_config_handler else "ML" in config.get('project', {}).get('experiment_type', '')
+        
+        if is_ml_for_caching:
+            # Cache the processed DataFrame to prevent reprocessing during transformations
+            processed_subjects_df = processed_subjects_df.cache()
+            if show_intermediate_counts:
+                processed_subjects_df.rdd.setName("count_processed_subjects_features")
+                print(f"   🔒 Cached processed DataFrame with {processed_subjects_df.count()} rows")
+        else:
+            # For Analysis experiments: Don't cache to avoid UDF serialization issues
+            # Since transformations are skipped, we don't need to prevent reprocessing
+            if show_intermediate_counts:
+                processed_subjects_df.rdd.setName("count_processed_subjects_features")
+                print(f"   📊 Processed DataFrame with {processed_subjects_df.count()} rows (not cached - Analysis mode)")
 
     else:
         print(f"   Using existing processed subjects")
@@ -298,20 +511,29 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     # ========================================
     # STEP 2: ENCODE GROUPS TO LABELS FOR ML (GLOBAL ENCODING)
     # ========================================
-    print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML (GLOBAL ENCODING)...")
+    # Skip group encoding for Analysis (No Ray ML) experiments
+    is_ml = config_handler.is_ml_experiment() if use_config_handler else "ML" in config.get('project', {}).get('experiment_type', '')
     
-    # If we're reusing data, we need to ensure proper label encoding
-    if is_reusing_data:
-        print("   🔄 Reusing existing data - checking label encoding...")
-        # Check if we have the Group column (needed for re-encoding)
-        if "Group" not in processed_subjects_df.columns:
-            print("   ⚠️  WARNING: No Group column found in reused data!")
-            print("   🔄 Cannot re-encode labels without Group information")
-            print("   💡 Consider deleting processed_subjects directory to force fresh processing")
-        else:
-            print("   ✅ Group column found - will re-encode labels properly")
-    
-    processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config_handler, show_intermediate_counts)
+    if not is_ml:
+        print("🔄 STEP 2: SKIPPING - Group encoding not needed for Analysis (No Ray ML) experiments")
+    else:
+        print("🔄 STEP 2: ENCODING GROUPS TO LABELS FOR ML (GLOBAL ENCODING)...")
+        
+        # If we're reusing data, we need to ensure proper label encoding
+        if is_reusing_data:
+            print("   🔄 Reusing existing data - checking label encoding...")
+            # Check if we have the Group column (needed for re-encoding)
+            if "Group" not in processed_subjects_df.columns:
+                print("   ⚠️  WARNING: No Group column found in reused data!")
+                print("   🔄 Cannot re-encode labels without Group information")
+                print("   💡 Consider deleting processed_subjects directory to force fresh processing")
+            else:
+                print("   ✅ Group column found - will re-encode labels properly")
+        
+        processed_subjects_df = encode_groups_to_labels(processed_subjects_df, config_handler, show_intermediate_counts)
+        # TODO: Future optimization - Consider repartition() here after group encoding
+        # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions)
+        # Useful when: Group encoding changes data distribution or creates skewed partitions
     
     if show_intermediate_results:
         print(f"   Preview of processed subjects with labels:")
@@ -346,9 +568,49 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             processed_subjects_df.rdd.setName("count_processed_subjects_for_save")
             print(f"   📊 Data shape: {processed_subjects_df.count()} rows")
 
-        # Save the processed subjects
-        processed_subjects_df.rdd.setName("save_processed_subjects_parquet")
-        safe_parquet_write(processed_subjects_df, str(save_processed_subjects_path), "processed subjects")
+        # TODO: Future optimization - Consider repartition() here before saving to optimize write performance
+        # Example: processed_subjects_df = processed_subjects_df.repartition(num_partitions_for_write)
+        # Useful when: Data has many small partitions (write overhead) or very large partitions (memory pressure)
+        # Note: Current write-then-read workaround handles this, but repartition could optimize further
+
+        # Workaround for Spark serialization issue with DataFrames containing Python UDFs
+        # Only needed for Analysis (No ML) experiments without transformations
+        # When transformations are enabled, transform_features() creates new DataFrames that avoid this issue
+        # Since we skip caching for Analysis experiments, the DataFrame still has UDF references in lineage
+        # We need to break the lineage before writing to avoid serialization errors
+        if not is_ml and transform_features_flag == 'None':
+            print("   🔄 Analysis experiment without transformations - applying Spark serialization workaround...")
+            
+            # Use write-then-read approach to completely break Python UDF lineage
+            # This forces complete materialization and creates a fresh DataFrame with no UDF references
+            temp_write_path = str(output_dir / "_temp_break_lineage")
+            print("   🔄 Writing to temp location to break Python UDF lineage...")
+            try:
+                # Write to temp parquet - this materializes the DataFrame (executes UDFs) and writes results
+                # Use coalesce(1) to force a simpler write path that's less likely to trigger caching
+                processed_subjects_df.coalesce(1).write.mode("overwrite").parquet(temp_write_path)
+                print("   🔄 Reading back from temp location (fresh DataFrame, no UDF references)...")
+                # Read back - creates a completely new DataFrame with zero UDF references in lineage
+                df_to_save = spark.read.parquet(temp_write_path)
+                df_to_save.rdd.setName("fresh_df_no_udf_references")
+                print("   ✅ Created fresh DataFrame - Python UDF references completely removed")
+                
+                # Clean up temp directory
+                import shutil
+                shutil.rmtree(temp_write_path, ignore_errors=True)
+                print("   🧹 Cleaned up temp directory")
+            except Exception as e:
+                print(f"   ⚠️  Temp write failed: {e}")
+                print("   🔄 Falling back to direct write (may fail with UDF serialization error)...")
+                # Fallback: try direct write (might still fail, but worth trying)
+                df_to_save = processed_subjects_df
+        else:
+            # Normal path: use the DataFrame directly (transformations will handle serialization)
+            df_to_save = processed_subjects_df
+
+        # Save the DataFrame
+        df_to_save.rdd.setName("save_processed_subjects_parquet")
+        safe_parquet_write(df_to_save, str(save_processed_subjects_path), "processed subjects")
         
         # Save config hash for this stage
         print("   🔐 Saving configuration hash for reproducibility...")
@@ -370,6 +632,7 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     # ========================================
     # STEP 5: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================
+    # Get transform_features_flag first
     if use_config_handler:
         transform_features_flag = config_handler.transform_features_flag
         # Handle both string and list formats
@@ -464,6 +727,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                         lpso_folds=lpso_folds
                     )
                     
+                    # TODO: Future optimization - Consider repartition() here for each LPSO fold
+                    # Example: transformed_train_df = transformed_train_df.repartition(num_partitions)
+                    # Useful when: Fold-specific transformations create skewed partitions or need optimization before saving
+                    
                     # Save this fold using the reusable function
                     fold_info = {
                         'is_lpso_fold': True,
@@ -527,6 +794,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             transformed_df: DataFrame = transformed_train_df.union(transformed_test_df)
             transformed_df.rdd.setName("transformed_features")
             
+            # TODO: Future optimization - Consider repartition() here after union of train/test DataFrames
+            # Example: transformed_df = transformed_df.repartition(spark.sparkContext.defaultParallelism)
+            # Useful when: Union creates uneven partitions or needs redistribution for better balance
+            
             # Cache the combined DataFrame to avoid recomputation
             transformed_df = transformed_df.cache()
             
@@ -552,6 +823,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 strategy_type = 'all_data_together'
             else:
                 strategy_type = 'all_data_together'  # Default fallback
+            
+            # TODO: Future optimization - Consider repartition() here before saving transformed data
+            # Example: transformed_df = transformed_df.repartition(num_partitions_for_write)
+            # Useful when: Final transformed data needs optimization for write performance or downstream operations
             
             # Save using the reusable function
             save_transformed_data(
