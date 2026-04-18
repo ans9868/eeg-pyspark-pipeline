@@ -38,18 +38,6 @@ def get_spark_session(config: 'UnifiedConfigHandler') -> SparkSession:
             raise ValueError(f"❌ Missing required PySpark configuration: '{key}'")
         print(f"  ✅ Found '{key}': {pyspark_config[key]}")
 
-    # Ensure Spark event/history log directories exist before SparkContext init.
-    # Missing dirs can crash startup when event logging is enabled.
-    spark_event_log_dir = "/tmp/spark-events-history"
-    spark_warehouse_dir = "/tmp/spark-warehouse"
-    for required_dir in [spark_event_log_dir, spark_warehouse_dir]:
-        try:
-            os.makedirs(required_dir, exist_ok=True)
-        except OSError as e:
-            raise RuntimeError(
-                f"❌ Failed to create required Spark directory '{required_dir}': {e}"
-            ) from e
-
     # Get username from environment - handle both Docker (spark user) and Singularity (root/spark) scenarios
     username = os.getenv('HADOOP_USER_NAME', 'spark')
     
@@ -91,13 +79,13 @@ def get_spark_session(config: 'UnifiedConfigHandler') -> SparkSession:
         # Enable Spark event logging for history server and debugging
         # Note: Spark config keys use camelCase, not dots
         .config("spark.eventLog.enabled", "true")
-        .config("spark.eventLog.dir", spark_event_log_dir)
-        .config("spark.history.fs.logDirectory", spark_event_log_dir)
+        .config("spark.eventLog.dir", "/tmp/spark-events-history")
+        .config("spark.history.fs.logDirectory", "/tmp/spark-events-history")
         # ! Everything below here is to fix Hadoop Security and file permissions issues. 
         # ? Maybe not all of it is needed but I don't want to remove it and the whole house of cards would fall apart.
         .config("spark.hadoop.fs.permissions.umask-mode", "022")
-        .config("spark.sql.warehouse.dir", spark_warehouse_dir)
-        .config("spark.sql.hive.metastore.warehouse.dir", spark_warehouse_dir)
+        .config("spark.sql.warehouse.dir", "/tmp/spark-warehouse")
+        .config("spark.sql.hive.metastore.warehouse.dir", "/tmp/spark-warehouse")
         # Disable Kerberos authentication for local file operations
         .config("spark.hadoop.hadoop.security.authentication", "simple")
         .config("spark.hadoop.hadoop.security.authorization", "false")
