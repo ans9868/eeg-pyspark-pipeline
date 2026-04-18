@@ -78,7 +78,7 @@ def get_spark_session(config: 'UnifiedConfigHandler') -> SparkSession:
         .config("spark.python.worker.faulthandler.enabled", "true")
         # Enable Spark event logging for history server and debugging
         # Note: Spark config keys use camelCase, not dots
-        .config("spark.eventLog.enabled", "true")
+        .config("spark.eventLog.enabled", "false")
         .config("spark.eventLog.dir", "/tmp/spark-events-history")
         .config("spark.history.fs.logDirectory", "/tmp/spark-events-history")
         # ! Everything below here is to fix Hadoop Security and file permissions issues. 
