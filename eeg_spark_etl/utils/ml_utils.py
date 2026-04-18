@@ -97,7 +97,7 @@ def encode_groups_to_labels(df: DataFrame, config: 'UnifiedConfigHandler', show_
             raise ValueError("DataFrame must contain 'SubjectID' column for ML Fingerprinting")
         
         print("   🔄 ML Fingerprinting detected - encoding SubjectID to labels...")
-        # Create StringIndexer for SubjectID
+        # Create StringIndexer for SubjectID -
         string_indexer = StringIndexer(
             inputCol="SubjectID", 
             outputCol="label",
