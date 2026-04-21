@@ -7,8 +7,8 @@ from pyspark.sql.functions import udtf
 from eeg_spark_etl.core.schema_definition import get_feature_schema
 import os
 
+
 from eeg_spark_etl.processing.process_epoch import process_epoch
-from eeg_spark_etl.utils.raw_loader import load_raw_eeg
 
 # Import UnifiedConfigHandler for type hints
 try:
@@ -74,10 +74,12 @@ def make_process_subject_udtf(config: 'UnifiedConfigHandler', schema: StructType
             
             print(f"🔄 Processing subject: {subject_id}")
             
-            # Load and process EEG data            try:
+            # Load and process EEG data
+            try:
                 import mne
+                
                 # Load raw EEG data
-                raw = load_raw_eeg(file_path, preload=True, verbose=False)
+                raw = mne.io.read_raw_eeglab(file_path, preload=True)
                 
                 
                 # Validate electrode consistency for ML format
