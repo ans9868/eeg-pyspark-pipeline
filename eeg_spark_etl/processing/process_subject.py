@@ -76,6 +76,7 @@ def make_process_subject_udtf(config: 'UnifiedConfigHandler', schema: StructType
             
             # Load and process EEG data
             try:
+                import mne
                 # Load raw EEG data
                 raw = load_raw_eeg(file_path, preload=True, verbose=False)
                 
