@@ -83,7 +83,7 @@ class SVDTransformer(BaseTransformer):
             train_subjects = []
             for subject_path in split_manager.train_subjects:
                 # Remove file extensions and task suffixes
-                clean_id = subject_path.replace('_eeg.set', '').replace('.set', '').replace('.fif', '')
+                clean_id = subject_path.replace('_eeg.set', '').replace('.set', '').replace('.fif', '').replace('.edf', '')
                 if '_task-' in clean_id:
                     clean_id = clean_id.split('_task-')[0]
                 train_subjects.append(clean_id)

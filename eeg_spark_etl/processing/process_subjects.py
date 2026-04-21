@@ -15,6 +15,7 @@ from eeg_spark_etl.features.feature_transformations import transform_features
 from eeg_spark_etl.core.data_io import check_stage_reuse_robust, save_stage_hash, load_stage_data, safe_parquet_write, save_transformed_data
 from eeg_spark_etl.core.schema_definition import get_feature_schema, get_subject_schema
 from eeg_spark_etl.utils import extract_subject_id, encode_groups_to_labels
+from eeg_spark_etl.utils.raw_loader import load_raw_eeg
 from pyspark.ml.feature import StringIndexer
 
 # Import UnifiedConfigHandler for type hints
@@ -367,12 +368,10 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
                 raise ValueError("No subjects found in metadata")
             
             # Load sample epoch to generate ML schema
-            import mne
             import numpy as np
             
-            #TODO make it such that this is able to work with other formats by checking the suffix of the file
-            raw_eeglab = mne.io.read_raw_eeglab(sample_subject["Path"], preload=False, verbose=False)
-            channel_names = raw_eeglab.info['ch_names']
+            raw_sample = load_raw_eeg(sample_subject["Path"], preload=False, verbose=False)
+            channel_names = raw_sample.info['ch_names']
             
             schema = get_feature_schema("ml", channel_names, config)
             print(f"✅ Generated ML schema with {len(schema.fields)} fields")

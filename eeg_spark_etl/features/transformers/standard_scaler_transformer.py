@@ -85,7 +85,7 @@ class StandardScalerTransformer(BaseTransformer):
                     # Convert to string if it's an integer (subject ID number)
                     subject_str = str(subject)
                     # Remove common EEG file extensions to match DataFrame SubjectID format
-                    clean_subject = subject_str.replace('_eeg.set', '').replace('.set', '').replace('.fif', '')
+                    clean_subject = subject_str.replace('_eeg.set', '').replace('.set', '').replace('.fif', '').replace('.edf', '')
                     # Extract just the subject ID part (e.g., sub-001 from sub-001_task-eyesclosed_eeg.set)
                     if '_task-' in clean_subject:
                         clean_subject = clean_subject.split('_task-')[0]
