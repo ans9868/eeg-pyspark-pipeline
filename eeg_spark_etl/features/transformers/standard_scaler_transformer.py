@@ -87,7 +87,6 @@ class StandardScalerTransformer(BaseTransformer):
                     # Remove common EEG file extensions to match DataFrame SubjectID format
                     clean_subject = subject_str.replace('_eeg.set', '').replace('.set', '').replace('.fif', '').replace('.edf', '')
                     # Extract just the subject ID part (e.g., sub-001 from sub-001_task-eyesclosed_eeg.set)
-                    # This assumes that the EEG file is BIDS formatted and that the subject ID is the first part of the filename
                     if '_task-' in clean_subject:
                         clean_subject = clean_subject.split('_task-')[0]
                     clean_train_subjects.append(clean_subject)
