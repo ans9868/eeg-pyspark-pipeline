@@ -14,6 +14,7 @@ setup(
     entry_points={
         "console_scripts": [
             "eeg-pipeline=main:main",
+            "eeg-prepare-dl-smoke-data=eeg_spark_etl.utils.deep_learning_smoke_export:main",
         ],
     },
 ) 
