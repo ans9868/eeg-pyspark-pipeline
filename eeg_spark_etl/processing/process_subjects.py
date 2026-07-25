@@ -284,14 +284,9 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
         # Legacy dict access
         output_format = config.get('feature_extraction', {}).get('output_format', 'analysis')
     
-    # Initialize processed_subjects_df with appropriate schema
-    if output_format == "ml":
-        # For ML format, we need to generate schema dynamically from first subject
-        # This will be handled in the UDTF wrapper
-        initial_schema = get_feature_schema("analysis")
-    else:
-        # For analysis format, use the standard schema
-        initial_schema = get_feature_schema("analysis")
+    # Initialize with a placeholder schema; the UDTF section below replaces it
+    # with the exact dynamic schema for ml/raw-waveform output.
+    initial_schema = get_feature_schema("analysis")
     
     processed_subjects_df: DataFrame = spark.createDataFrame([], initial_schema)
     processed_subjects_df.rdd.setName("processed_subjects_df")
@@ -375,13 +370,22 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
             
             schema = get_feature_schema("ml", channel_names, config)
             print(f"✅ Generated ML schema with {len(schema.fields)} fields")
+        elif output_format == "raw-waveform":
+            print("🔄 Using raw-waveform schema for deep learning epochs")
+            sample_subject = subjects_metadata_df.first()
+            if sample_subject is None:
+                raise ValueError("No subjects found in metadata")
+            raw_sample = load_raw_eeg(sample_subject["Path"], preload=False, verbose=False)
+            channel_names = raw_sample.info['ch_names']
+            schema = get_feature_schema("raw-waveform")
+            print(f"✅ Generated raw-waveform schema with {len(schema.fields)} fields")
         else:
             # For analysis format, use the standard schema
             schema = get_feature_schema("analysis")
             print(f"✅ Using analysis schema with {len(schema.fields)} fields")
         
         # Create UDTF with the appropriate schema and expected electrodes
-        if output_format == "ml":
+        if output_format in {"ml", "raw-waveform"}:
             ProcessSubjectUDTF = make_process_subject_udtf(config_handler, schema, channel_names)
         else:
             ProcessSubjectUDTF = make_process_subject_udtf(config_handler, schema)
@@ -628,6 +632,15 @@ def process_subjects(spark: SparkSession, config_handler: 'UnifiedConfigHandler'
     else:
         print("⚠️  STEP 4: SAVE NOT CONFIGURED - Skipping save of processed subjects")
         print(f"   Set 'save_processed_subjects': 'Yes' in config to save data")
+
+    if output_format == "raw-waveform":
+        print("🎯 Raw-waveform output selected - processed_subjects is the deep-learning handoff stage.")
+        print("   Skipping feature transformations by design.")
+        return {
+            "status": "completed",
+            "message": "raw-waveform processed subjects saved; transformations skipped",
+        }
+
     # ========================================
     # STEP 5: FEATURE TRANSFORMATION (always proceed since main.py already checked)
     # ========================================

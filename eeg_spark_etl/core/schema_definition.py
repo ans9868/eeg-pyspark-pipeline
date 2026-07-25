@@ -1,4 +1,4 @@
-from pyspark.sql.types import StructType, StructField, StringType, FloatType, IntegerType
+from pyspark.sql.types import ArrayType, StructType, StructField, StringType, FloatType, IntegerType
 from pyspark.ml.linalg import VectorUDT
 
 # Subject table schema, - not used but its good for reference -
@@ -37,8 +37,23 @@ def get_feature_schema(schema_type: str, channel_names: Optional[List[str]] = No
             raise ValueError("Channel names and config required for ML schema generation")
         
         return generate_ml_schema(channel_names, config)
+    elif schema_type == "raw-waveform":
+        return get_raw_waveform_schema()
     else:
-        raise ValueError(f"Unknown schema type: {schema_type}. Valid types are 'analysis' and 'ml'")
+        raise ValueError(f"Unknown schema type: {schema_type}. Valid types are 'analysis', 'ml', and 'raw-waveform'")
+
+
+def get_raw_waveform_schema() -> StructType:
+    return StructType([
+        StructField("SubjectID", IntegerType(), False),
+        StructField("EpochID", IntegerType(), False),
+        StructField("Group", StringType(), True),
+        StructField("waveform", ArrayType(FloatType()), False),
+        StructField("n_channels", IntegerType(), False),
+        StructField("n_times", IntegerType(), False),
+        StructField("sfreq", FloatType(), False),
+        StructField("channel_names", ArrayType(StringType()), False),
+    ])
 
 def generate_ml_schema(channel_names: List[str], config: 'UnifiedConfigHandler') -> StructType:
     """

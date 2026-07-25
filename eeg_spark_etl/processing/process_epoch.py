@@ -140,6 +140,21 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional['
     # Validate config parameter
     if config is None:
         raise ValueError("No config provided to process_epoch - cannot proceed")
+
+    output_format = config.output_format
+    if output_format == "raw-waveform":
+        epoch_data = epoch.get_data()[0].astype(np.float32)
+        yield Row(
+            SubjectID=subject_id,
+            EpochID=epoch_id,
+            Group=group,
+            waveform=epoch_data.reshape(-1).tolist(),
+            n_channels=int(epoch_data.shape[0]),
+            n_times=int(epoch_data.shape[1]),
+            sfreq=float(epoch.info["sfreq"]),
+            channel_names=[str(name) for name in epoch.info["ch_names"]],
+        )
+        return
     
     # Get frequency bands from config
     freq_bands = config.get_preprocessing_config().get('bands', {})
@@ -166,9 +181,6 @@ def process_epoch(epoch_id: int, subject_id: str, epoch: Any, config: Optional['
     
     # Get selected features from config
     selected_features = config.features
-    
-    # Get output format from config
-    output_format = config.output_format
     
     # Validate method
     if method.lower() not in ['welch', 'multitaper']:

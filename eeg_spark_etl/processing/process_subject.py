@@ -79,6 +79,13 @@ def make_process_subject_udtf(config: 'UnifiedConfigHandler', schema: StructType
                 import mne
                 # Load raw EEG data
                 raw = load_raw_eeg(file_path, preload=True, verbose=False)
+
+                downsampling = config.downsampling
+                if downsampling is not None and float(downsampling) > 0:
+                    original_sfreq = float(raw.info["sfreq"])
+                    if abs(original_sfreq - float(downsampling)) > 1e-6:
+                        print(f"   🔄 Downsampling {subject_id}: {original_sfreq} Hz -> {float(downsampling)} Hz")
+                        raw.resample(float(downsampling), verbose=False)
                 
                 
                 # Validate electrode consistency for ML format
@@ -108,6 +115,11 @@ def make_process_subject_udtf(config: 'UnifiedConfigHandler', schema: StructType
                     raise ValueError(f"❌ Error getting window size or sliding window for subject {subject_id}: {e}")
                 
                 step_size = window_size - (sliding_window * window_size)
+                if step_size <= 0:
+                    raise ValueError(
+                        f"❌ sliding_window must be less than 1.0 as a fraction of window_size; "
+                        f"got window_size={window_size}, sliding_window={sliding_window}"
+                    )
                 start_times = np.arange(0, raw.times[-1] - window_size, step_size)
                 events = np.array([[int(t * sfreq), 0, 1] for t in start_times])
                 
